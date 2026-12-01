@@ -499,7 +499,11 @@ pub(super) fn build_resources_with_enums(
             id_field: configured_id,
             db,
             access,
-            roles: resource.roles.with_legacy_defaults(),
+            roles: if access.create == super::super::model::ResourceCreateAccess::Public {
+                resource.roles
+            } else {
+                resource.roles.with_legacy_defaults()
+            },
             policies,
             list: parse_list_config(resource.list),
             indexes,

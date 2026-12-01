@@ -710,6 +710,8 @@ pub(super) struct ResourceDocument {
 pub(super) struct ResourceAccessDocument {
     #[serde(default)]
     pub(super) read: Option<String>,
+    #[serde(default)]
+    pub(super) create: Option<String>,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -954,6 +956,8 @@ pub(super) struct PolicyRuleDocument {
     pub(super) is_not_null: bool,
     #[serde(default)]
     pub(super) value: Option<String>,
+    #[serde(default)]
+    pub(super) value_or_null: Option<String>,
 }
 
 #[derive(serde::Deserialize)]

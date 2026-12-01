@@ -20,7 +20,7 @@ use crate::authorization::AuthorizationContract;
 // items via `super::`, no pub(super) required.
 use super::{
     audit_helper_method_tokens, bind_field_value_tokens, build_update_plan,
-    create_assignment_source, create_audit_event_kind, create_normalization_tokens,
+    create_assignment, create_audit_event_kind, create_normalization_tokens,
     create_payload_fields, create_payload_type, create_requirement_method_tokens,
     create_validation_tokens, delete_audit_event_kind, field_supports_sort,
     garde_validate_item_tokens, garde_validation_error_helper, hybrid_resource_enforcement,
@@ -45,6 +45,7 @@ pub(super) fn resource_impl_tokens(
     let resource_api_name = Literal::string(resource.api_name());
     let id_field = &resource.id_field;
     let read_requires_auth = super::super::model::read_requires_auth(resource);
+    let create_requires_auth = super::super::model::create_requires_auth(resource);
     let create_payload_ty = create_payload_type(resource);
     let update_payload_ty = update_payload_type(resource);
     let list_query_ty = list_query_type(resource);
@@ -256,8 +257,31 @@ pub(super) fn resource_impl_tokens(
                     q = q.bind(#json_value);
                 };
             }
-            if let Some(source) = create_assignment_source(resource, &field_name) {
-                if hybrid_create_scope_field.as_deref() == Some(field_name.as_str())
+            if let Some(assignment) = create_assignment(resource, &field_name) {
+                let source = &assignment.source;
+                if assignment.nullable {
+                    match source {
+                        PolicyValueSource::UserId => {
+                            let value = if create_requires_auth {
+                                quote!(Some(user.id))
+                            } else {
+                                quote!(if is_authenticated { Some(user.id) } else { None::<i64> })
+                            };
+                            quote! {
+                                q = q.bind(#value);
+                            }
+                        }
+                        PolicyValueSource::Claim(_) => {
+                            let value = optional_policy_source_value(source, field);
+                            quote! {
+                                q = q.bind(#value);
+                            }
+                        }
+                        PolicyValueSource::InputField(_) => {
+                            panic!("validated create assignments cannot use input sources")
+                        }
+                    }
+                } else if hybrid_create_scope_field.as_deref() == Some(field_name.as_str())
                     && matches!(source, PolicyValueSource::Claim(_))
                 {
                     let value = optional_policy_source_value(source, field);
@@ -326,8 +350,32 @@ pub(super) fn resource_impl_tokens(
                     q = q.bind(#json_value);
                 };
             }
-            if let Some(source) = create_assignment_source(resource, &field_name) {
+            if let Some(assignment) = create_assignment(resource, &field_name) {
+                let source = &assignment.source;
                 match source {
+                    PolicyValueSource::Claim(_) if assignment.nullable => {
+                        let value = optional_policy_source_value(source, field);
+                        quote! {
+                            match &item.#ident {
+                                Some(value) => {
+                                    q = q.bind(value);
+                                }
+                                None => {
+                                    q = q.bind(#value);
+                                }
+                            }
+                        }
+                    }
+                    PolicyValueSource::UserId if assignment.nullable => {
+                        let value = if create_requires_auth {
+                            quote!(Some(user.id))
+                        } else {
+                            quote!(if is_authenticated { Some(user.id) } else { None::<i64> })
+                        };
+                        quote! {
+                            q = q.bind(#value);
+                        }
+                    }
                     PolicyValueSource::Claim(_) => {
                         let value = optional_policy_source_value(source, field);
                         let field_name_lit = Literal::string(api_field_name);
@@ -567,7 +615,7 @@ pub(super) fn resource_impl_tokens(
     } else {
         quote! {}
     };
-    let anonymous_user_context_fn = if read_requires_auth {
+    let anonymous_user_context_fn = if read_requires_auth && create_requires_auth {
         quote! {}
     } else {
         quote! {
@@ -1165,6 +1213,11 @@ pub(super) fn resource_impl_tokens(
     } else {
         quote!(HttpResponse::Created().finish())
     };
+    let created_response_allow_read_back = if read_requires_auth {
+        quote!(is_authenticated)
+    } else {
+        quote!(true)
+    };
     let created_response_runtime = if hybrid
         .map(|config| config.item_read || config.create_payload)
         .unwrap_or(false)
@@ -1222,7 +1275,7 @@ pub(super) fn resource_impl_tokens(
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
-                            Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                            Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                         }
                         Err(error) => {
                             let _ = tx.rollback().await;
@@ -1282,7 +1335,7 @@ pub(super) fn resource_impl_tokens(
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
-                            Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                            Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                         }
                         Err(error) => {
                             let _ = tx.rollback().await;
@@ -1332,7 +1385,7 @@ pub(super) fn resource_impl_tokens(
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
-                                Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => {
                                 let _ = tx.rollback().await;
@@ -1389,7 +1442,7 @@ pub(super) fn resource_impl_tokens(
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
-                                Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => {
                                 let _ = tx.rollback().await;
@@ -1416,7 +1469,7 @@ pub(super) fn resource_impl_tokens(
                         .returning_id(db.get_ref())
                         .await
                     {
-                        Ok(created_id) => Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await,
+                        Ok(created_id) => Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
                     }
                 }
@@ -1436,7 +1489,7 @@ pub(super) fn resource_impl_tokens(
                     let mut q = #runtime_crate::vsr_runtime::statement::Statement::new(&sql);
                     #create_insert_binds
                     match q.returning_id(db.get_ref()).await {
-                        Ok(created_id) => Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await,
+                        Ok(created_id) => Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
                     }
                 }
@@ -1447,7 +1500,7 @@ pub(super) fn resource_impl_tokens(
                     match #runtime_crate::vsr_runtime::statement::Statement::new(&sql).execute(db.get_ref()).await {
                         Ok(result) => match result.last_insert_rowid() {
                             Some(created_id) => {
-                                Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => HttpResponse::Created().finish(),
                         },
@@ -1463,7 +1516,7 @@ pub(super) fn resource_impl_tokens(
                     match q.execute(db.get_ref()).await {
                         Ok(result) => match result.last_insert_rowid() {
                             Some(created_id) => {
-                                Self::created_response(created_id, &req, &user, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => HttpResponse::Created().finish(),
                         },
@@ -2836,6 +2889,19 @@ pub(super) fn resource_impl_tokens(
     } else {
         quote!()
     };
+    let create_user_arg = if create_requires_auth {
+        quote!(user: #runtime_crate::core::auth::UserContext)
+    } else {
+        quote!(maybe_user: Option<#runtime_crate::core::auth::UserContext>)
+    };
+    let create_user_setup = if create_requires_auth {
+        quote!(let is_authenticated = true;)
+    } else {
+        quote! {
+            let is_authenticated = maybe_user.is_some();
+            let user = maybe_user.unwrap_or_else(Self::anonymous_user_context);
+        }
+    };
     let collection_post_route = if is_audit_sink {
         quote!()
     } else {
@@ -3029,10 +3095,14 @@ pub(super) fn resource_impl_tokens(
                 id: i64,
                 req: &HttpRequest,
                 user: &#runtime_crate::core::auth::UserContext,
+                allow_read_back: bool,
                 db: &DbPool,
                 runtime: Option<&#runtime_crate::core::authorization::AuthorizationRuntime>,
             ) -> HttpResponse {
                 let _ = &runtime;
+                if !allow_read_back {
+                    return HttpResponse::Created().finish();
+                }
                 let response_context = match Self::request_response_context(req) {
                     Ok(context) => context,
                     Err(response) => return response,
@@ -3422,11 +3492,12 @@ pub(super) fn resource_impl_tokens(
             async fn create(
                 req: HttpRequest,
                 item: web::Json<#create_payload_ty>,
-                user: #runtime_crate::core::auth::UserContext,
+                #create_user_arg,
                 db: web::Data<DbPool>
                 #create_runtime_arg
             ) -> impl Responder {
-                let _ = (&req, &item, &user, &db);
+                #create_user_setup
+                let _ = (&req, &item, &user, &db, is_authenticated);
                 #create_check
                 #create_payload_binding
                 #(#create_normalization)*

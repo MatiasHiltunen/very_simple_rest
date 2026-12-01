@@ -94,5 +94,6 @@ pub mod static_config;
 #[cfg(feature = "static-actix")]
 pub mod static_files;
 pub mod storage;
+pub use vsr_core::telemetry;
 pub mod tls;
 pub mod typed_read;

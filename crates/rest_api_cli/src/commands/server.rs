@@ -32,6 +32,7 @@ use crate::error::{Error, Result};
 
 const LOCAL_DEP_PATH_ENV: &str = "VSR_LOCAL_DEP_PATH";
 const REPO_GIT_URL: &str = "https://github.com/MatiasHiltunen/very_simple_rest.git";
+const RELEASE_TAG_PREFIX: &str = "vsra-v";
 const CARGO_BUILD_RETRY_DELAYS_MS: &[u64] = &[200, 500, 1_000];
 const BUILD_ARTIFACT_DIR_SUFFIX: &str = ".bundle";
 const DEFAULT_BUILD_CACHE_DIR: &str = ".vsr-build";
@@ -1399,14 +1400,21 @@ fn render_runtime_dependency(service: &ServiceSpec, backend: DbBackend) -> Resul
         ));
     }
 
-    Ok(format!(
-        "very_simple_rest = {{ git = \"{REPO_GIT_URL}\", default-features = false, features = [{}] }}",
-        feature_list
+    Ok(render_remote_runtime_dependency(
+        &feature_list,
+        env!("CARGO_PKG_VERSION"),
     ))
 }
 
+fn render_remote_runtime_dependency(feature_list: &str, version: &str) -> String {
+    format!(
+        "very_simple_rest = {{ git = \"{REPO_GIT_URL}\", tag = \"{RELEASE_TAG_PREFIX}{version}\", default-features = false, features = [{feature_list}] }}"
+    )
+}
+
 fn render_vsr_runtime_dependency(service: &ServiceSpec) -> Result<String> {
-    let features = if service.tls.is_enabled() {
+    let tls_enabled = service.tls.is_enabled();
+    let features = if tls_enabled {
         ", features = [\"tls\"]"
     } else {
         ""
@@ -1428,13 +1436,27 @@ fn render_vsr_runtime_dependency(service: &ServiceSpec) -> Result<String> {
                 escape_toml_path(&path.display().to_string())
             )
         } else {
-            format!("git = \"{REPO_GIT_URL}\"")
+            return Ok(render_remote_vsr_runtime_dependency(
+                tls_enabled,
+                env!("CARGO_PKG_VERSION"),
+            ));
         }
     };
 
     Ok(format!(
         "vsr-runtime = {{ {source}, default-features = false{features} }}"
     ))
+}
+
+fn render_remote_vsr_runtime_dependency(tls_enabled: bool, version: &str) -> String {
+    let features = if tls_enabled {
+        ", features = [\"tls\"]"
+    } else {
+        ""
+    };
+    format!(
+        "vsr-runtime = {{ git = \"{REPO_GIT_URL}\", tag = \"{RELEASE_TAG_PREFIX}{version}\", default-features = false{features} }}"
+    )
 }
 
 fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth: bool) -> String {
@@ -1454,7 +1476,7 @@ fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth
         ""
     };
     let public_auth_html_config = if include_builtin_auth {
-        "            .app_data(web::Data::new(server_pool.clone()))\n            .configure(|cfg| very_simple_rest::core::auth::register_builtin_auth_html_pages(cfg, api_security.auth.clone()))\n"
+        "            .configure(|cfg| very_simple_rest::core::auth::register_builtin_auth_html_pages(cfg, api_security.auth.clone()))\n"
     } else {
         ""
     };
@@ -1485,8 +1507,11 @@ fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth
     format!(
         r##"use std::env;
 use std::path::PathBuf;
+use std::time::Instant;
 
+use very_simple_rest::actix_web::dev::Service as _;
 use very_simple_rest::prelude::*;
+use vsr_runtime::telemetry::{{HttpRequestTelemetry, record_http_request}};
 
 mod generated;
 
@@ -1519,6 +1544,26 @@ fn swagger_ui_html() -> &'static str {{
   </script>
 </body>
 </html>"#
+}}
+
+async fn healthz() -> impl Responder {{
+    HttpResponse::Ok()
+        .content_type("application/json")
+        .body(r#"{{"status":"ok"}}"#)
+}}
+
+async fn readyz(pool: web::Data<very_simple_rest::db::DbPool>) -> impl Responder {{
+    match very_simple_rest::db::query_scalar::<very_simple_rest::sqlx::Any, i64>("SELECT 1")
+        .fetch_one(pool.get_ref())
+        .await
+    {{
+        Ok(_) => HttpResponse::Ok()
+            .content_type("application/json")
+            .body(r#"{{"status":"ready"}}"#),
+        Err(_) => HttpResponse::ServiceUnavailable()
+            .content_type("application/json")
+            .body(r#"{{"status":"not_ready"}}"#),
+    }}
 }}
 
 async fn openapi_spec() -> impl Responder {{
@@ -1605,10 +1650,31 @@ async fn main() -> std::io::Result<()> {{
         let api_security = api_security.clone();
         let anon_client_middleware = anon_client_middleware.clone();
         App::new()
+            .app_data(web::Data::new(server_pool.clone()))
             .wrap(Logger::default())
+            .wrap_fn(|req, service| {{
+                let method = req.method().as_str().to_owned();
+                let route = req
+                    .match_pattern()
+                    .unwrap_or_else(|| "<unmatched>".to_owned());
+                let started_at = Instant::now();
+                let future = service.call(req);
+                async move {{
+                    let response = future.await?;
+                    record_http_request(&HttpRequestTelemetry::new(
+                        method.as_str(),
+                        route.as_str(),
+                        response.status().as_u16(),
+                        started_at.elapsed().as_secs_f64() * 1000.0,
+                    ));
+                    Ok(response)
+                }}
+            }})
             .wrap(very_simple_rest::core::runtime::compression_middleware(&api_runtime))
             .wrap(very_simple_rest::core::security::cors_middleware(&api_security))
             .wrap(very_simple_rest::core::security::security_headers_middleware(&api_security))
+            .route("/healthz", web::get().to(healthz))
+            .route("/readyz", web::get().to(readyz))
             .route("/openapi.json", web::get().to(openapi_spec))
             .route("/docs", web::get().to(swagger_ui))
 {public_auth_config}{public_auth_html_config}            .service(
@@ -2178,7 +2244,14 @@ fn sanitize_package_name(value: &str) -> String {
 }
 
 fn escape_toml_path(path: &str) -> String {
-    path.replace('\\', "\\\\")
+    let normalized = if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = path.strip_prefix(r"\\?\") {
+        stripped.to_owned()
+    } else {
+        path.to_owned()
+    };
+    normalized.replace('\\', "\\\\")
 }
 
 fn binary_file_name(package_name: &str) -> String {
@@ -3041,6 +3114,9 @@ resources: [
         assert!(main_rs.contains("compression_middleware"));
         assert!(main_rs.contains("cors_middleware"));
         assert!(main_rs.contains("security_headers_middleware"));
+        assert!(main_rs.contains(".route(\"/healthz\""));
+        assert!(main_rs.contains(".route(\"/readyz\""));
+        assert!(main_rs.contains("record_http_request"));
         assert!(main_rs.contains(".route(\"/openapi.json\""));
         assert!(main_rs.contains(".route(\"/docs\""));
 
@@ -4191,6 +4267,40 @@ resources: [
             "hybrid-runtime-clippy-clean",
             &root,
         );
+    }
+
+    #[test]
+    fn remote_emitted_dependencies_pin_release_tag() {
+        let runtime = super::render_remote_runtime_dependency("\"sqlite\"", "0.1.11");
+        assert_eq!(
+            runtime,
+            "very_simple_rest = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false, features = [\"sqlite\"] }"
+        );
+
+        let vsr_runtime = super::render_remote_vsr_runtime_dependency(true, "0.1.11");
+        assert_eq!(
+            vsr_runtime,
+            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false, features = [\"tls\"] }"
+        );
+
+        let vsr_runtime_plain = super::render_remote_vsr_runtime_dependency(false, "0.1.11");
+        assert_eq!(
+            vsr_runtime_plain,
+            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false }"
+        );
+    }
+
+    #[test]
+    fn escape_toml_path_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            super::escape_toml_path(r"\\?\C:\Users\dev\very_simple_rest"),
+            r"C:\\Users\\dev\\very_simple_rest"
+        );
+        assert_eq!(
+            super::escape_toml_path(r"\\?\UNC\server\share\repo"),
+            r"\\\\server\\share\\repo"
+        );
+        assert_eq!(super::escape_toml_path("/tmp/vsr"), "/tmp/vsr");
     }
 
     #[test]

@@ -405,6 +405,7 @@ mod tests {
             audit: None,
             is_audit_sink: false,
             read_requires_auth: true,
+            create_requires_auth: true,
             hybrid: Some(RuntimeHybridResourceConfig {
                 scope: "Tenant".into(),
                 scope_field: "tenant_id".into(),

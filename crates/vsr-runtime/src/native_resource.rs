@@ -64,6 +64,8 @@ pub struct RuntimeResource {
     pub is_audit_sink: bool,
     /// Whether collection reads require a principal.
     pub read_requires_auth: bool,
+    /// Whether creates require an authenticated principal.
+    pub create_requires_auth: bool,
     /// Hybrid authorization settings.
     pub hybrid: Option<RuntimeHybridResourceConfig>,
     /// Nested relation routes.

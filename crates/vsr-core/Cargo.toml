@@ -41,8 +41,7 @@ mysql      = []
 turso-local = ["sqlite"]
 
 [dependencies.chrono]
-version = "0.4"
-features = ["serde"]
+workspace = true
 optional = true
 
 [dependencies.tracing]

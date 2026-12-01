@@ -219,11 +219,12 @@ Response contexts are named subsets of already-exposed API fields. They currentl
 
 ## Resource Access
 
-Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role.
+Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role, and whether creates allow anonymous ingestion.
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
 | resources[].access.read | String | `inferred` | No | `inferred`, `public`, or `authenticated` | Use `public` for anonymous reads and `authenticated` to require a valid user token/session without a specific role. `public` cannot be combined with `roles.read` or `user.*` / `claim.*` read row policies. |
+| resources[].access.create | String | `authenticated` | No | `authenticated` or `public` | Use `public` for anonymous writes (for example telemetry or contact forms). Optional credentials are still extracted when present so `value_or_null` create assignments can stamp authenticated identity. `public` cannot be combined with `roles.create`, required (`value`) create assignments, or `user.*` / `claim.*` create `require` policies. |
 
 ## Resource Roles
 
@@ -238,7 +239,7 @@ Role checks are string comparisons against the authenticated user's role list. T
 
 ## List Settings
 
-List settings tune generated list endpoint defaults, count endpoint generation, and explicitly allowed multi-value filters.
+List settings tune generated list endpoint defaults, count endpoint generation, and explicitly allowed multi-value filters. List endpoints accept `limit=0` as a supported count-only list request: the response keeps the normal pagination envelope, returns `items: []`, and sets `total` to the number of matching rows. Use `/count` when you only need `{ "count": N }`.
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -246,8 +247,6 @@ List settings tune generated list endpoint defaults, count endpoint generation, 
 | resources[].list.max_limit | u32 | None | No | Positive integer | Must be greater than 0. |
 | resources[].list.filterable_in | List&lt;String&gt; | [] | No | Exposed exact-filter field names | Enables `filter_&lt;field&gt;__in=...` for the listed API-exposed storage fields. Each field must already support exact filters. Values are comma-separated and use the same coercion rules as `filter_&lt;field&gt;`. |
 | resources[].list.count_endpoint | Bool | true | No | true, false | When true, generates `GET /api/&lt;resource&gt;/count`, returning `{ "count": N }` with the same filter and read-policy semantics as the list endpoint. |
-
-List endpoints accept `limit=0` as a supported count-only list request. The response keeps the normal pagination envelope, returns `items: []`, and sets `total` to the number of matching rows. Use `/count` when you only need `{ "count": N }`.
 
 ## Indexes
 
@@ -291,7 +290,7 @@ Row policies support both the newer explicit form and older owner/set-owner shor
 | --- | --- | --- | --- | --- | --- |
 | resources[].policies.admin_bypass | Bool | true | No | true, false | When true, users whose JWT roles include the literal string `"admin"` bypass the configured row-level policies. |
 | resources[].policies.read | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters read queries. Arrays imply `all_of`. `exists.where` accepts either leaf comparisons or nested `all_of` / `any_of` / `not` groups; list entries still imply `all_of`. `is_null` and `is_not_null` require a nullable field. `SetOwner` syntax is rejected here. |
-| resources[].policies.create | PolicyAssignment, [PolicyAssignment], { assign, require } | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, value }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter \| [PolicyFilter] \| PolicyGroup }` | Assigns values during create operations and can also enforce preconditions before insert. `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.&lt;field&gt;` sources for the proposed create payload. `Owner` syntax is rejected here. |
+| resources[].policies.create | PolicyAssignment, [PolicyAssignment], { assign, require } | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, value }`, `{ field, value_or_null }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter \| [PolicyFilter] \| PolicyGroup }` | Assigns values during create operations and can also enforce preconditions before insert. `{ field, value_or_null }` stamps the resolved `user.id` or `claim.&lt;name&gt;` when present and writes `NULL` otherwise (target field must be nullable). `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.&lt;field&gt;` sources for the proposed create payload. `Owner` syntax is rejected here. |
 | resources[].policies.update | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters update queries. Arrays imply `all_of`. `is_null` and `is_not_null` require a nullable field. |
 | resources[].policies.delete | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters delete queries. Arrays imply `all_of`. `is_null` and `is_not_null` require a nullable field. |
 
@@ -615,7 +614,7 @@ Every key inside `security` is optional. Unset blocks keep the default open beha
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
-| security.requests | Map | No custom extractor or query limits | No | See Request Security | Controls JSON body size limits and the maximum number of values accepted by `filter_<field>__in`. |
+| security.requests | Map | No custom extractor or query limits | No | See Request Security | Controls JSON body size limits and the maximum number of values accepted by `filter_&lt;field&gt;__in`. |
 | security.cors | Map | No custom CORS policy | No | See CORS | Empty methods/headers lists fall back to runtime defaults. |
 | security.trusted_proxies | Map | No trusted proxies | No | See Trusted Proxies | Used when extracting the client IP from forwarded headers. |
 | security.rate_limits | Map | No auth rate limits | No | See Rate Limits | Currently applies to built-in auth login and register flows. |
@@ -921,3 +920,4 @@ security: {
     }
 }
 ```
+

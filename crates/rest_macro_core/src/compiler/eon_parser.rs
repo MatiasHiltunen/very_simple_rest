@@ -19,7 +19,7 @@ use super::model::{
 #[cfg(test)]
 use super::model::{
     BuildCacheCleanupStrategy, BuildConfig, BuildLtoMode, ClientsConfig,
-    DbBackend, GeneratedValue, NumericBound, PolicyFilterExpression, PolicyValueSource,
+    DbBackend, GeneratedValue, PolicyFilterExpression, PolicyValueSource,
     ResourceReadAccess, RoleRequirements, StaticCacheProfile, StaticMode,
 };
 #[cfg(test)]

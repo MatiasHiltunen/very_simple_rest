@@ -24,7 +24,7 @@ matchit = "0.8"
 form_urlencoded = "1"
 percent-encoding = "2"
 unicode-segmentation = "1"
-base64 = "0.22"
+base64.workspace = true
 dotenvy = { workspace = true, optional = true }
 dunce = { version = "1", optional = true }
 futures-util = { version = "0.3", optional = true }
@@ -91,7 +91,7 @@ features = ["rt", "time", "sync", "net"]
 optional = true
 
 [dependencies.actix-web]
-version = "4"
+workspace = true
 features = ["rustls-0_23"]
 optional = true
 
@@ -128,18 +128,15 @@ features = ["cors", "compression-br", "compression-gzip", "compression-deflate",
 optional = true
 
 [dependencies.lettre]
-version = "0.11"
-default-features = false
-features = ["builder", "smtp-transport", "tokio1", "tokio1-native-tls"]
+workspace = true
 optional = true
 
 [dependencies.object_store]
-version = "0.14.1"
-default-features = false
+workspace = true
 optional = true
 
 [dependencies.tracing]
-version = "0.1"
+workspace = true
 optional = true
 
 [dependencies.cookie]

@@ -59,11 +59,15 @@ jobs:
       - name: Test CLI crate
         run: cargo test -p vsra -- --skip build_server_binary_bridgeboard_supports_clean_room_e2e
 
-      - name: Package core publish dependency
-        run: cargo package -p rest_macro_core --features codegen,turso-local --locked
+      - name: Package workspace publish crates
+        run: >-
+          cargo package
+          -p vsr-core -p vsr_schema_doc -p vsr-runtime
+          -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra
+          --no-verify --locked
 
-      - name: Verify CLI lockfile is publish-ready
-        run: cargo check -p vsra --locked
+      - name: Verify workspace lockfile is publish-ready
+        run: cargo check --workspace --locked
 
   publish:
     needs: verify
@@ -126,72 +130,52 @@ jobs:
           print(f"publishing {cli['name']} {cli['version']} from {actual}")
           PY
 
-      - name: Publish core dependency if needed
+      - name: Publish workspace crates in dependency order
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           set -euo pipefail
-          version="$(python - <<'PY'
-          import json, subprocess
+
+          publish_and_wait() {
+            crate="$1"
+            shift
+            version="$(python - "$crate" <<'PY'
+          import json, subprocess, sys
           metadata = json.loads(
               subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"])
           )
-          pkg = next(pkg for pkg in metadata["packages"] if pkg["name"] == "rest_macro_core")
+          pkg = next(pkg for pkg in metadata["packages"] if pkg["name"] == sys.argv[1])
           print(pkg["version"])
           PY
           )"
 
-          if cargo info --index https://github.com/rust-lang/crates.io-index "rest_macro_core@${version}" > /dev/null 2>&1; then
-            echo "rest_macro_core ${version} already published"
-          else
-            cargo publish -p rest_macro_core --features codegen,turso-local --locked
-          fi
-
-      - name: Wait for core dependency to propagate
-        run: |
-          set -euo pipefail
-          version="$(python - <<'PY'
-          import json, subprocess
-          metadata = json.loads(
-              subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"])
-          )
-          pkg = next(pkg for pkg in metadata["packages"] if pkg["name"] == "rest_macro_core")
-          print(pkg["version"])
-          PY
-          )"
-
-          for attempt in $(seq 1 20); do
-            if cargo info --index https://github.com/rust-lang/crates.io-index "rest_macro_core@${version}" > /dev/null 2>&1; then
-              echo "rest_macro_core ${version} is available"
-              exit 0
+            if cargo info --index https://github.com/rust-lang/crates.io-index "${crate}@${version}" > /dev/null 2>&1; then
+              echo "${crate} ${version} already published"
+              return 0
             fi
-            echo "waiting for rest_macro_core ${version} to appear on crates.io (${attempt}/20)"
-            sleep 15
-          done
 
-          echo "rest_macro_core ${version} did not appear on crates.io in time" >&2
-          exit 1
+            cargo publish -p "${crate}" "$@" --locked
 
-      - name: Publish CLI crate if needed
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          set -euo pipefail
-          version="$(python - <<'PY'
-          import json, subprocess
-          metadata = json.loads(
-              subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"])
-          )
-          pkg = next(pkg for pkg in metadata["packages"] if pkg["name"] == "vsra")
-          print(pkg["version"])
-          PY
-          )"
+            for attempt in $(seq 1 20); do
+              if cargo info --index https://github.com/rust-lang/crates.io-index "${crate}@${version}" > /dev/null 2>&1; then
+                echo "${crate} ${version} is available"
+                return 0
+              fi
+              echo "waiting for ${crate} ${version} to appear on crates.io (${attempt}/20)"
+              sleep 15
+            done
 
-          if cargo info --index https://github.com/rust-lang/crates.io-index "vsra@${version}" > /dev/null 2>&1; then
-            echo "vsra ${version} already published"
-          else
-            cargo publish -p vsra --locked
-          fi
+            echo "${crate} ${version} did not appear on crates.io in time" >&2
+            exit 1
+          }
+
+          publish_and_wait vsr-core
+          publish_and_wait vsr_schema_doc
+          publish_and_wait vsr-runtime
+          publish_and_wait rest_macro_core --features codegen,turso-local
+          publish_and_wait rest_macro
+          publish_and_wait very_simple_rest
+          publish_and_wait vsra
 
       - name: Publish npm package if needed
         env:

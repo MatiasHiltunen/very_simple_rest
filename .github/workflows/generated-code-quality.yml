@@ -297,6 +297,13 @@ jobs:
       - name: Check Compiler Crate
         run: cargo check -p rest_macro_core
 
+      - name: Verify Workspace Crates Package Cleanly
+        run: >-
+          cargo package
+          -p vsr-core -p vsr_schema_doc -p vsr-runtime
+          -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra
+          --no-verify --locked
+
       - name: Enforce Workspace Lint Policy
         run: cargo clippy --workspace --all-features --all-targets
 

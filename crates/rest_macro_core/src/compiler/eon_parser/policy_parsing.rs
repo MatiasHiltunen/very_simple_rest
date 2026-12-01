@@ -431,6 +431,14 @@ fn parse_filter_policy(
             }
         }
         PolicyEntryDocument::Rule(policy) => {
+            if policy.value.is_some() || policy.value_or_null.is_some() {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{scope} row policy entries cannot use `value` or `value_or_null`"
+                    ),
+                ));
+            }
             let present = usize::from(policy.equals.is_some())
                 + usize::from(policy.is_null)
                 + usize::from(policy.is_not_null);
@@ -482,6 +490,7 @@ fn parse_assignment_policy(
                 RowPolicyKind::SetOwner => Ok(PolicyAssignment {
                     field: policy.field,
                     source: PolicyValueSource::UserId,
+                    nullable: false,
                 }),
                 RowPolicyKind::Owner => Err(syn::Error::new(
                     Span::call_site(),
@@ -491,6 +500,7 @@ fn parse_assignment_policy(
         }
         PolicyEntryDocument::Rule(policy) => {
             if policy.value.is_none()
+                && policy.value_or_null.is_none()
                 && policy.equals.is_none()
                 && !policy.is_null
                 && !policy.is_not_null
@@ -498,15 +508,30 @@ fn parse_assignment_policy(
             {
                 return parse_assignment_shorthand(&policy.field);
             }
-            let source = policy.value.ok_or_else(|| {
-                syn::Error::new(
-                    Span::call_site(),
-                    format!("{scope} row policy entries must use `value`"),
-                )
-            })?;
+            let (source, nullable) = match (policy.value, policy.value_or_null) {
+                (Some(source), None) => (source, false),
+                (None, Some(source)) => (source, true),
+                (Some(_), Some(_)) => {
+                    return Err(syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{scope} row policy entries cannot set both `value` and `value_or_null`"
+                        ),
+                    ));
+                }
+                (None, None) => {
+                    return Err(syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{scope} row policy entries must use `value` or `value_or_null`"
+                        ),
+                    ));
+                }
+            };
             Ok(PolicyAssignment {
                 field: policy.field,
                 source: parse_policy_source(&source)?,
+                nullable,
             })
         }
         PolicyEntryDocument::Shorthand(policy) => parse_assignment_shorthand(&policy),
@@ -542,6 +567,7 @@ fn parse_assignment_shorthand(value: &str) -> syn::Result<PolicyAssignment> {
         return Ok(PolicyAssignment {
             field,
             source: PolicyValueSource::UserId,
+            nullable: false,
         });
     }
 
@@ -553,7 +579,11 @@ fn parse_assignment_shorthand(value: &str) -> syn::Result<PolicyAssignment> {
     }
 
     let (field, source) = parse_assignment_expression(value)?;
-    Ok(PolicyAssignment { field, source })
+    Ok(PolicyAssignment {
+        field,
+        source,
+        nullable: false,
+    })
 }
 
 fn parse_legacy_policy_field(value: &str, kind: RowPolicyKind) -> Option<String> {

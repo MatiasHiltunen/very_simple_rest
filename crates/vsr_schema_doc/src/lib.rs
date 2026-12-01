@@ -722,6 +722,8 @@ pub struct ResourceDocument {
 pub struct ResourceAccessDocument {
     #[serde(default)]
     pub read: Option<String>,
+    #[serde(default)]
+    pub create: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -926,6 +928,8 @@ pub struct PolicyRuleDocument {
     pub is_not_null: bool,
     #[serde(default)]
     pub value: Option<String>,
+    #[serde(default)]
+    pub value_or_null: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

@@ -12,6 +12,7 @@ pub(crate) fn now_timestamp_string() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false)
 }
 
+#[cfg(test)]
 pub(crate) fn hash_auth_token(token: &str) -> String {
     vsr_runtime::auth::recovery::token_digest(token)
 }

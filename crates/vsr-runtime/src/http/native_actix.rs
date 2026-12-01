@@ -4,7 +4,7 @@
 //! middleware, documentation endpoints, and request telemetry live here while
 //! native handlers move to the shared route contract.
 
-use std::{net::SocketAddr, sync::Arc, time::Instant};
+use std::{future::Future, net::SocketAddr, pin::Pin, sync::Arc, time::Instant};
 
 use actix_web::{
     App, HttpResponse, HttpServer,
@@ -14,6 +14,7 @@ use actix_web::{
 };
 use vsr_core::{HttpRequestTelemetry, record_http_request};
 
+use super::Readiness;
 use crate::{
     runtime::{RuntimeConfig, actix::compression_middleware},
     security::{
@@ -21,6 +22,9 @@ use crate::{
         actix::{cors_middleware, security_headers_middleware},
     },
 };
+
+/// Asynchronous dependency check invoked by `/readyz` when lifecycle readiness is true.
+pub type ReadinessProbe = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Shared settings for the native Actix application server.
 pub struct NativeActixServerConfig {
@@ -38,6 +42,10 @@ pub struct NativeActixServerConfig {
     pub openapi_json: Arc<String>,
     /// HTML document served at `/docs`.
     pub docs_html: Arc<String>,
+    /// Shared lifecycle readiness state checked by `/readyz`.
+    pub readiness: Readiness,
+    /// Optional asynchronous dependency check invoked by `/readyz`.
+    pub readiness_check: Option<ReadinessProbe>,
 }
 
 /// A bound native server and the addresses assigned by the operating system.
@@ -68,12 +76,16 @@ where
         security,
         openapi_json,
         docs_html,
+        readiness,
+        readiness_check,
     } = config;
     let server = HttpServer::new(move || {
         let runtime = runtime.clone();
         let security = security.clone();
         let openapi_json = openapi_json.clone();
         let docs_html = docs_html.clone();
+        let readiness = readiness.clone();
+        let readiness_check = readiness_check.clone();
         let configure = configure.clone();
 
         App::new()
@@ -100,7 +112,14 @@ where
             .wrap(cors_middleware(&security))
             .wrap(security_headers_middleware(&security))
             .route("/healthz", web::get().to(healthz))
-            .route("/readyz", web::get().to(readyz))
+            .route(
+                "/readyz",
+                web::get().to(move || {
+                    let readiness = readiness.clone();
+                    let readiness_check = readiness_check.clone();
+                    async move { readyz(readiness, readiness_check).await }
+                }),
+            )
             .route(
                 "/openapi.json",
                 web::get().to(move || {
@@ -177,7 +196,19 @@ async fn healthz() -> HttpResponse {
         .body(r#"{"status":"ok"}"#)
 }
 
-async fn readyz() -> HttpResponse {
+async fn readyz(readiness: Readiness, readiness_check: Option<ReadinessProbe>) -> HttpResponse {
+    if !readiness.is_ready() {
+        return HttpResponse::ServiceUnavailable()
+            .content_type("application/json")
+            .body(r#"{"status":"not_ready"}"#);
+    }
+    if let Some(check) = readiness_check
+        && !check().await
+    {
+        return HttpResponse::ServiceUnavailable()
+            .content_type("application/json")
+            .body(r#"{"status":"not_ready"}"#);
+    }
     HttpResponse::Ok()
         .content_type("application/json")
         .body(r#"{"status":"ready"}"#)
@@ -185,12 +216,18 @@ async fn readyz() -> HttpResponse {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, time::Duration};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
 
     use actix_web::{HttpResponse, web};
 
     use super::{NativeActixServerConfig, bind_native_actix_server, default_bind_addr};
-    use crate::{runtime::RuntimeConfig, security::SecurityConfig};
+    use crate::{http::Readiness, runtime::RuntimeConfig, security::SecurityConfig};
 
     #[test]
     fn native_defaults_keep_existing_ports() {
@@ -202,6 +239,9 @@ mod tests {
     async fn native_bootstrap_serves_shared_and_registered_routes() {
         let mut security = SecurityConfig::default();
         security.headers.content_type_options = true;
+        let readiness = Readiness::default();
+        let probe_ok = Arc::new(AtomicBool::new(false));
+        let probe_flag = probe_ok.clone();
         let bound = bind_native_actix_server(
             NativeActixServerConfig {
                 bind_addr: "127.0.0.1:0".into(),
@@ -211,6 +251,11 @@ mod tests {
                 security,
                 openapi_json: Arc::new("{}".into()),
                 docs_html: Arc::new("<h1>Docs</h1>".into()),
+                readiness: readiness.clone(),
+                readiness_check: Some(Arc::new(move || {
+                    let ok = probe_flag.load(Ordering::Acquire);
+                    Box::pin(async move { ok })
+                })),
             },
             |cfg: &mut web::ServiceConfig| {
                 cfg.route(
@@ -228,6 +273,19 @@ mod tests {
             .build()
             .unwrap();
 
+        // Starts not ready while lifecycle flag is false.
+        let response = client.get(format!("{base}/readyz")).send().await.unwrap();
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.text().await.unwrap(), r#"{"status":"not_ready"}"#);
+
+        // Stays not ready when lifecycle flag is true but dependency probe fails.
+        readiness.set_ready(true);
+        let response = client.get(format!("{base}/readyz")).send().await.unwrap();
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.text().await.unwrap(), r#"{"status":"not_ready"}"#);
+
+        // Becomes ready once both lifecycle flag and dependency probe succeed.
+        probe_ok.store(true, Ordering::Release);
         for (path, body) in [
             ("/healthz", r#"{"status":"ok"}"#),
             ("/readyz", r#"{"status":"ready"}"#),
@@ -240,6 +298,11 @@ mod tests {
             assert_eq!(response.headers()["x-content-type-options"], "nosniff");
             assert_eq!(response.text().await.unwrap(), body, "{path}");
         }
+
+        // Transitions back to not ready during shutdown/drain.
+        readiness.set_ready(false);
+        let response = client.get(format!("{base}/readyz")).send().await.unwrap();
+        assert_eq!(response.status(), 503);
 
         handle.stop(true).await;
         task.await.unwrap().unwrap();

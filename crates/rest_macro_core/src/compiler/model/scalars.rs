@@ -4,7 +4,9 @@
 //! These types have no dependencies on other compiler-model modules and are
 //! safe to import from anywhere else in the model layer.
 
-pub use vsr_runtime::authz::{ResourceAccess, ResourceReadAccess, RoleRequirements};
+pub use vsr_runtime::authz::{
+    ResourceAccess, ResourceCreateAccess, ResourceReadAccess, RoleRequirements,
+};
 pub use vsr_runtime::field::GeneratedValue;
 pub use vsr_runtime::model::{DbBackend, GeneratedTemporalKind, StructuredScalarKind};
 

@@ -40,7 +40,7 @@ Relevant implementation seams today:
 - generated reference docs:
   [crates/rest_api_cli/src/commands/docs.rs](/data/data/com.termux/files/home/very_simple_rest/crates/rest_api_cli/src/commands/docs.rs)
 - current public DSL reference:
-  [docs/eon-reference.md](/data/data/com.termux/files/home/very_simple_rest/docs/eon-reference.md)
+  [docs/eon-reference.md](../reference/eon-reference.md)
 
 The main architectural constraint is that the shared `FieldSpec` model still centers on
 `syn::Type + sql_type + relation + validation`. That is enough for scalar CRUD, but it is not
@@ -584,7 +584,7 @@ These apply across all phases.
 
 Every new feature must update:
 
-- [docs/eon-reference.md](/data/data/com.termux/files/home/very_simple_rest/docs/eon-reference.md)
+- [docs/eon-reference.md](../reference/eon-reference.md)
 - [crates/rest_api_cli/src/commands/docs.rs](/data/data/com.termux/files/home/very_simple_rest/crates/rest_api_cli/src/commands/docs.rs)
 
 The reference generator should stay machine-scannable and explicit about defaults, validation, and

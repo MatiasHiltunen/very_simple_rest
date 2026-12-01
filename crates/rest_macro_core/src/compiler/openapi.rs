@@ -8,7 +8,8 @@ use crate::{auth::AuthClaimType, security::DEFAULT_ANON_CLIENT_HEADER_NAME};
 use super::model::{
     ComputedFieldSpec, FieldSpec, GeneratedValue, PolicyValueSource, ResourceActionMethod,
     ResourceActionTarget, ResourceSpec, ServiceSpec, is_audit_sink_resource, is_list_field,
-    is_optional_type, is_typed_object_field, list_item_type, object_fields, read_requires_auth,
+    is_optional_type, is_typed_object_field, list_item_type, object_fields, create_requires_auth,
+    read_requires_auth,
     structured_scalar_kind, supports_contains_filters, supports_exact_filters, supports_field_sort,
     supports_range_filters,
 };
@@ -291,10 +292,12 @@ fn collection_path_item(resource: &ResourceSpec, is_audit_sink: bool) -> Value {
             "tags": [resource_name(resource)],
             "summary": format!("Create {}", resource_name(resource)),
             "operationId": format!("create{}", resource_name(resource)),
-            "security": bearer_security(),
             "requestBody": json_request_body(format!("{}Create", resource_name(resource))),
             "responses": create_responses(),
         });
+        if create_requires_auth(resource) {
+            post["security"] = bearer_security();
+        }
         if let Some(parameter) = response_context_parameter(resource) {
             post["parameters"] = json!([parameter]);
         }
@@ -4090,6 +4093,34 @@ mod tests {
             document["paths"]["/auth/admin"]["get"]["responses"]["403"]["content"]["application/json"]
                 ["schema"]["$ref"],
             "#/components/schemas/ApiErrorResponse"
+        );
+    }
+
+    #[test]
+    fn renders_openapi_public_create_without_bearer_security() {
+        let service = load_service_from_path(&fixture_path("public_create_api.eon"))
+            .expect("fixture should parse");
+        let json = render_service_openapi_json(
+            &service,
+            &OpenApiSpecOptions::new("Public Create API", "1.0.0", "/api"),
+        )
+        .expect("openapi should render");
+        let document: Value = serde_json::from_str(&json).expect("json should parse");
+
+        assert_eq!(
+            document["paths"]["/analytics_event"]["post"]["security"],
+            json!([{ "anonKey": [] }]),
+            "public create should omit bearerAuth security"
+        );
+        assert_eq!(
+            document["paths"]["/analytics_event"]["get"]["security"][0]["bearerAuth"],
+            json!([]),
+            "authenticated/role-gated read should keep bearer security"
+        );
+        assert_eq!(
+            document["paths"]["/onboarding_event"]["post"]["security"][0]["bearerAuth"],
+            json!([]),
+            "authenticated create with value_or_null should keep bearer security"
         );
     }
 }

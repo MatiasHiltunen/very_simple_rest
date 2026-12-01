@@ -8,6 +8,7 @@ use crate::db::{DbPool, query};
 
 use super::helpers::{optional_text_column, row_has_column};
 #[cfg(test)]
+#[cfg(test)]
 use super::helpers::hash_auth_token;
 use super::migrations::{AuthDbBackend, auth_user_table_ident};
 use super::settings::{AuthClaimType, AuthSettings};

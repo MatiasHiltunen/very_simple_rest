@@ -63,11 +63,23 @@ pub enum ResourceReadAccess {
     Authenticated,
 }
 
+/// How a resource's create access is selected.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ResourceCreateAccess {
+    /// Require an authenticated identity (default).
+    #[default]
+    Authenticated,
+    /// Allow anonymous creates while still extracting optional credentials when present.
+    Public,
+}
+
 /// Access settings for a resource.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ResourceAccess {
     /// Read access setting.
     pub read: ResourceReadAccess,
+    /// Create access setting.
+    pub create: ResourceCreateAccess,
 }
 
 // ─── Authorization request ────────────────────────────────────────────────────

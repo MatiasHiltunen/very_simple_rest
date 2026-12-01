@@ -145,16 +145,22 @@ pub(super) fn policy_controlled_fields(resource: &ResourceSpec) -> BTreeSet<Stri
         .collect()
 }
 
-pub(super) fn create_assignment_source<'a>(
+pub(super) fn create_assignment<'a>(
     resource: &'a ResourceSpec,
     field_name: &str,
-) -> Option<&'a PolicyValueSource> {
+) -> Option<&'a super::super::model::PolicyAssignment> {
     resource
         .policies
         .create
         .iter()
         .find(|policy| policy.field == field_name)
-        .map(|policy| &policy.source)
+}
+
+pub(super) fn create_assignment_source<'a>(
+    resource: &'a ResourceSpec,
+    field_name: &str,
+) -> Option<&'a PolicyValueSource> {
+    create_assignment(resource, field_name).map(|policy| &policy.source)
 }
 
 pub(super) fn resource_field<'a>(resource: &'a ResourceSpec, field_name: &str) -> &'a FieldSpec {

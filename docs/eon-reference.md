@@ -219,11 +219,12 @@ Response contexts are named subsets of already-exposed API fields. They currentl
 
 ## Resource Access
 
-Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role.
+Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role, and whether creates allow anonymous ingestion.
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
 | resources[].access.read | String | `inferred` | No | `inferred`, `public`, or `authenticated` | Use `public` for anonymous reads and `authenticated` to require a valid user token/session without a specific role. `public` cannot be combined with `roles.read` or `user.*` / `claim.*` read row policies. |
+| resources[].access.create | String | `authenticated` | No | `authenticated` or `public` | Use `public` for anonymous writes (for example telemetry or contact forms). Optional credentials are still extracted when present so `value_or_null` create assignments can stamp authenticated identity. `public` cannot be combined with `roles.create`, required (`value`) create assignments, or `user.*` / `claim.*` create `require` policies. |
 
 ## Resource Roles
 
@@ -289,7 +290,7 @@ Row policies support both the newer explicit form and older owner/set-owner shor
 | --- | --- | --- | --- | --- | --- |
 | resources[].policies.admin_bypass | Bool | true | No | true, false | When true, users whose JWT roles include the literal string `"admin"` bypass the configured row-level policies. |
 | resources[].policies.read | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters read queries. Arrays imply `all_of`. `exists.where` accepts either leaf comparisons or nested `all_of` / `any_of` / `not` groups; list entries still imply `all_of`. `is_null` and `is_not_null` require a nullable field. `SetOwner` syntax is rejected here. |
-| resources[].policies.create | PolicyAssignment, [PolicyAssignment], { assign, require } | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, value }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter \| [PolicyFilter] \| PolicyGroup }` | Assigns values during create operations and can also enforce preconditions before insert. `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.&lt;field&gt;` sources for the proposed create payload. `Owner` syntax is rejected here. |
+| resources[].policies.create | PolicyAssignment, [PolicyAssignment], { assign, require } | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, value }`, `{ field, value_or_null }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter \| [PolicyFilter] \| PolicyGroup }` | Assigns values during create operations and can also enforce preconditions before insert. `{ field, value_or_null }` stamps the resolved `user.id` or `claim.&lt;name&gt;` when present and writes `NULL` otherwise (target field must be nullable). `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.&lt;field&gt;` sources for the proposed create payload. `Owner` syntax is rejected here. |
 | resources[].policies.update | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters update queries. Arrays imply `all_of`. `is_null` and `is_not_null` require a nullable field. |
 | resources[].policies.delete | PolicyFilter, [PolicyFilter], PolicyGroup | None | No | `field=user.id`, `field=claim.&lt;name&gt;`, `{ field, equals }`, `{ field, is_null: true }`, `{ field, is_not_null: true }`, `Owner:field`, `{ all_of: [...] }`, `{ any_of: [...] }`, `{ not: ... }`, `{ exists: { resource, where } }` | Filters delete queries. Arrays imply `all_of`. `is_null` and `is_not_null` require a nullable field. |
 
@@ -785,7 +786,7 @@ This block is required when email verification is mandatory.
 | security.auth.email.from_email | String | None | Yes when the block is present | Email-like string | Must contain `@`. |
 | security.auth.email.from_name | String | None | No | Display name | Optional sender display name. |
 | security.auth.email.reply_to | String | None | No | Email-like string | Cannot be empty when provided. |
-| security.auth.email.public_base_url | String | None | No | Absolute URL | Used when generating absolute links in auth emails. |
+| security.auth.email.public_base_url | String | None | Required to send auth email | HTTPS URL, or HTTP loopback for development | Trusted base for auth email links; no request Host fallback. Missing/invalid values fail at email issuance. |
 | security.auth.email.provider | Map | None | Yes when the block is present | See Auth Email Provider | Selects the outbound email provider implementation. |
 
 ## Auth Email Provider

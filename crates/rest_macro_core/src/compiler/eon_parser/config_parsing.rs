@@ -12,7 +12,8 @@ use super::super::model::{
     BuildArtifactPathConfig, BuildArtifactsConfig, BuildCacheArtifactConfig,
     BuildCacheCleanupStrategy, BuildConfig, BuildLtoMode, ClientValueConfig, ClientsConfig,
     DbBackend, ListConfig, ReleaseBuildConfig,
-    ResourceAccess, ResourceReadAccess, TsClientAutomationConfig, TsClientConfig,
+    ResourceAccess, ResourceCreateAccess, ResourceReadAccess, TsClientAutomationConfig,
+    TsClientConfig,
 };
 use super::documents::{
     AuthClaimMapValueDocument, AuthClaimTypeDocument, AuthEmailDocument,
@@ -85,8 +86,21 @@ pub(super) fn parse_resource_access_document(document: ResourceAccessDocument) -
             }
         },
     };
+    let create = match document.create.as_deref() {
+        None => ResourceCreateAccess::Authenticated,
+        Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "public" => ResourceCreateAccess::Public,
+            "authenticated" => ResourceCreateAccess::Authenticated,
+            _ => {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!("unsupported `resources[].access.create` value `{value}`"),
+                ));
+            }
+        },
+    };
 
-    Ok(ResourceAccess { read })
+    Ok(ResourceAccess { read, create })
 }
 
 pub(super) fn parse_security_access_document(

@@ -44,8 +44,8 @@ panic = "warn"
 
 [workspace.dependencies]
 # ── New VSR crates ──────────────────────────────────────────────────────
-vsr-core = { path = "crates/vsr-core" }
-vsr-runtime = { path = "crates/vsr-runtime" }
+vsr-core = { path = "crates/vsr-core", version = "0.1.11" }
+vsr-runtime = { path = "crates/vsr-runtime", version = "0.1.11" }
 
 # ── Existing dependencies ───────────────────────────────────────────────
 actix-web = "4"

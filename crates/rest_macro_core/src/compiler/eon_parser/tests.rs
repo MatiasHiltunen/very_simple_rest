@@ -5077,3 +5077,121 @@ fn rejects_storage_s3_compat_mounts_that_conflict_with_static_mounts() {
         "unexpected error: {error}"
     );
 }
+
+#[test]
+fn parses_public_create_and_value_or_null_policies_from_eon() {
+    let document = parse_document(
+        r#"
+        module: "analytics_api"
+        resources: {
+            AnalyticsEvent: {
+                access: {
+                    read: "authenticated"
+                    create: "public"
+                }
+                roles: {
+                    read: "tenant_admin"
+                    update: "tenant_admin"
+                    delete: "tenant_admin"
+                }
+                policies: {
+                    create: [
+                        { field: "tenant_id", value_or_null: "claim.tenant_id" }
+                        { field: "user_id", value_or_null: "user.id" }
+                    ]
+                }
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    event: String
+                    tenant_id: { type: I64, nullable: true }
+                    user_id: { type: I64, nullable: true }
+                }
+            }
+        }
+        "#,
+    );
+
+    let resources = build_resources(document.db, document.resources)
+        .expect("public create with value_or_null should parse");
+    assert_eq!(resources.len(), 1);
+    assert_eq!(
+        resources[0].access.create,
+        super::super::model::ResourceCreateAccess::Public
+    );
+    assert!(!super::super::model::create_requires_auth(&resources[0]));
+    assert!(resources[0].roles.create.is_none());
+    assert_eq!(resources[0].roles.update.as_deref(), Some("tenant_admin"));
+    assert_eq!(resources[0].policies.create.len(), 2);
+    assert!(resources[0].policies.create.iter().all(|a| a.nullable));
+}
+
+#[test]
+fn rejects_invalid_public_create_and_value_or_null_combinations() {
+    // 1. value_or_null on non-nullable field
+    let non_nullable = parse_document(
+        r#"
+        resources: {
+            AnalyticsEvent: {
+                policies: {
+                    create: [
+                        { field: "tenant_id", value_or_null: "claim.tenant_id" }
+                    ]
+                }
+                fields: {
+                    id: { type: I64, id: true }
+                    tenant_id: I64
+                }
+            }
+        }
+        "#,
+    );
+    let err = build_resources(non_nullable.db, non_nullable.resources)
+        .expect_err("non-nullable value_or_null must fail");
+    assert!(err.to_string().contains("non-nullable field `tenant_id`"));
+
+    // 2. access.create = public combined with roles.create
+    let with_role = parse_document(
+        r#"
+        resources: {
+            AnalyticsEvent: {
+                access: { create: "public" }
+                roles: { create: "member" }
+                fields: {
+                    id: { type: I64, id: true }
+                    event: String
+                }
+            }
+        }
+        "#,
+    );
+    let err = build_resources(with_role.db, with_role.resources)
+        .expect_err("public create with roles.create must fail");
+    assert!(err
+        .to_string()
+        .contains("cannot combine `access.create = public` with `roles.create`"));
+
+    // 3. access.create = public combined with required value assignment
+    let required_assign = parse_document(
+        r#"
+        resources: {
+            AnalyticsEvent: {
+                access: { create: "public" }
+                policies: {
+                    create: [
+                        { field: "user_id", value: "user.id" }
+                    ]
+                }
+                fields: {
+                    id: { type: I64, id: true }
+                    user_id: { type: I64, nullable: true }
+                }
+            }
+        }
+        "#,
+    );
+    let err = build_resources(required_assign.db, required_assign.resources)
+        .expect_err("public create with required assignment must fail");
+    assert!(err
+        .to_string()
+        .contains("cannot use `access.create = public` with required create assignment"));
+}

@@ -11,7 +11,8 @@ Cargo.lock
 # Environment files
 .env
 
-# IDE files
+# IDE and local agent files
+.claude/
 .idea/
 .vscode/
 *.swp

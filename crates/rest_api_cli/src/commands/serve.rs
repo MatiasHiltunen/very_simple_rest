@@ -34,6 +34,7 @@ use vsr_runtime::database::{
 };
 use vsr_runtime::db::{DbPool, query_scalar};
 use vsr_runtime::field::{FieldKind, RuntimeField as DynamicField};
+use vsr_runtime::http::Readiness;
 use vsr_runtime::http::native_actix::{
     BoundNativeActixServer, NativeActixServerConfig, bind_native_actix_server, default_bind_addr,
     workers_from_env,
@@ -184,6 +185,18 @@ pub async fn serve_service(
     };
     let server_workers = workers_from_env().map_err(anyhow::Error::msg)?;
 
+    let readiness = Readiness::default();
+    let readiness_pool = state.pool.clone();
+    let readiness_check = Arc::new(move || {
+        let probe_pool = readiness_pool.clone();
+        Box::pin(async move {
+            query_scalar::<sqlx::Any, i64>("SELECT 1")
+                .fetch_one(&probe_pool)
+                .await
+                .is_ok()
+        }) as std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>
+    });
+
     let BoundNativeActixServer { server, .. } = bind_native_actix_server(
         NativeActixServerConfig {
             bind_addr: bind_addr.clone(),
@@ -193,6 +206,8 @@ pub async fn serve_service(
             security: dynamic_service.security.clone(),
             openapi_json: dynamic_service.openapi_json.clone(),
             docs_html: dynamic_service.docs_html.clone(),
+            readiness: readiness.clone(),
+            readiness_check: Some(readiness_check),
         },
         {
             let dynamic_service = dynamic_service.clone();
@@ -240,6 +255,7 @@ pub async fn serve_service(
             }
         },
     )?;
+    readiness.set_ready(true);
     if let Some(context) = managed_context.as_ref() {
         serve_manager::register_running_instance(
             context,
@@ -252,9 +268,11 @@ pub async fn serve_service(
     }
     spawn_parent_shutdown_watch(
         server.handle(),
+        readiness.clone(),
         parent_watch_enabled(managed_context.as_ref()),
     );
     let server_result = server.await;
+    readiness.set_ready(false);
     if let Some(context) = managed_context.as_ref() {
         let _ = serve_manager::unregister_instance(&context.id);
     }
@@ -324,7 +342,11 @@ fn looks_like_turso_decryption_mismatch(message: &str) -> bool {
         || lower.contains("invalid tag")
 }
 
-fn spawn_parent_shutdown_watch(server_handle: actix_web::dev::ServerHandle, enabled: bool) {
+fn spawn_parent_shutdown_watch(
+    server_handle: actix_web::dev::ServerHandle,
+    readiness: Readiness,
+    enabled: bool,
+) {
     if !enabled {
         return;
     }
@@ -346,6 +368,7 @@ fn spawn_parent_shutdown_watch(server_handle: actix_web::dev::ServerHandle, enab
             match tokio::task::spawn_blocking(move || wait_for_parent_exit(parent_pid)).await {
                 Ok(Ok(())) => {
                     log::warn!("Parent process {parent_pid} exited; stopping foreground server");
+                    readiness.set_ready(false);
                     server_handle.stop(true).await;
                 }
                 Ok(Err(error)) => {
@@ -360,7 +383,7 @@ fn spawn_parent_shutdown_watch(server_handle: actix_web::dev::ServerHandle, enab
 
     #[cfg(not(windows))]
     {
-        let _ = server_handle;
+        let _ = (server_handle, readiness);
     }
 }
 
@@ -659,6 +682,7 @@ fn lower_dynamic_resource(
 
     Ok(DynamicResource {
         read_requires_auth: compiler::read_requires_auth(&spec),
+        create_requires_auth: compiler::create_requires_auth(&spec),
         resource_name: spec.struct_ident.to_string(),
         table_name: spec.table_name.clone(),
         api_name: spec.api_name().to_owned(),
@@ -915,15 +939,31 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
     });
     if !resource.is_audit_sink {
         let create_resource = resource.clone();
-        collection = collection.route(web::post().to(
-            move |req: HttpRequest,
-                  item: web::Json<Map<String, Value>>,
-                  user: UserContext,
-                  state: web::Data<NativeServeState>| {
-                let resource = create_resource.clone();
-                async move { create_handler(req, item.into_inner(), user, state, resource).await }
-            },
-        ));
+        collection = collection.route(if resource.create_requires_auth {
+            web::post().to(
+                move |req: HttpRequest,
+                      item: web::Json<Map<String, Value>>,
+                      user: UserContext,
+                      state: web::Data<NativeServeState>| {
+                    let resource = create_resource.clone();
+                    async move {
+                        create_handler(req, item.into_inner(), Some(user), state, resource).await
+                    }
+                },
+            )
+        } else {
+            web::post().to(
+                move |req: HttpRequest,
+                      item: web::Json<Map<String, Value>>,
+                      user: Option<UserContext>,
+                      state: web::Data<NativeServeState>| {
+                    let resource = create_resource.clone();
+                    async move {
+                        create_handler(req, item.into_inner(), user, state, resource).await
+                    }
+                },
+            )
+        });
     }
     cfg.service(collection);
 
@@ -1660,25 +1700,33 @@ async fn get_handler(
 async fn create_handler(
     req: HttpRequest,
     payload: Map<String, Value>,
-    user: UserContext,
+    user: Option<UserContext>,
     state: web::Data<NativeServeState>,
     resource: Arc<DynamicResource>,
 ) -> HttpResponse {
-    if let Err(response) = require_role(&user, resource.requires_role(AuthorizationAction::Create))
-    {
-        return response;
+    if let Some(ref authenticated_user) = user {
+        if let Err(response) = require_role(
+            authenticated_user,
+            resource.requires_role(AuthorizationAction::Create),
+        ) {
+            return response;
+        }
+    } else if resource.create_requires_auth {
+        return errors::unauthorized("unauthorized", "Missing or invalid bearer token");
     }
     let dynamic_service = state.dynamic_service.clone();
     let requested_context = request_response_context(&req);
+    let principal = user.as_ref().map(|authenticated_user| PolicyPrincipal {
+        user_id: authenticated_user.id,
+        claims: &authenticated_user.claims,
+    });
+    let user_is_admin = user.as_ref().is_some_and(is_admin);
 
     let prepared = match vsr_runtime::native_write::prepare_create(
         &resource,
         &payload,
-        &PolicyPrincipal {
-            user_id: user.id,
-            claims: &user.claims,
-        },
-        is_admin(&user),
+        principal.as_ref(),
+        user_is_admin,
         &NativeCreateAuthorizer(&state.authorization_runtime),
     )
     .await
@@ -1686,11 +1734,16 @@ async fn create_handler(
         Ok(prepared) => prepared,
         Err(error) => return write_input_error(error),
     };
+    let effective_user = user.clone().unwrap_or_else(|| UserContext {
+        id: 0,
+        roles: Vec::new(),
+        claims: BTreeMap::new(),
+    });
     match evaluate_create_require(
         &resource,
         dynamic_service.as_ref(),
         &prepared,
-        &user,
+        &effective_user,
         &state,
     )
     .await
@@ -1711,8 +1764,8 @@ async fn create_handler(
             &resource,
             &prepared,
             &AuditActor {
-                user_id: user.id,
-                roles: &user.roles,
+                user_id: effective_user.id,
+                roles: &effective_user.roles,
             },
             event_kind,
             &state.pool,
@@ -1739,7 +1792,10 @@ async fn create_handler(
         return HttpResponse::Created().finish();
     };
     let location = format!("{}/{}", req.uri().path().trim_end_matches('/'), created_id);
-    match fetch_readable_by_id(&resource, &state, &user, created_id).await {
+    if resource.read_requires_auth && user.is_none() {
+        return HttpResponse::Created().finish();
+    }
+    match fetch_readable_by_id(&resource, &state, &effective_user, created_id).await {
         Ok(Some(item)) => {
             match apply_response_context_to_item(&resource, item, requested_context.as_deref()) {
                 Ok(value) => HttpResponse::Created()
@@ -2855,11 +2911,11 @@ mod tests {
                 .uri("/api/family")
                 .to_http_request(),
             serde_json::Map::new(),
-            auth::UserContext {
+            Some(auth::UserContext {
                 id: 11,
                 roles: Vec::new(),
                 claims: Default::default(),
-            },
+            }),
             web::Data::new(state.clone()),
             resource,
         )
@@ -2877,6 +2933,80 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+
+    #[actix_web::test]
+    async fn native_serve_public_create_and_value_or_null_parity() {
+        let _guard = crate::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        unsafe {
+            std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
+        }
+        let (dynamic_service, state) = build_test_state("public_create_api.eon", false).await;
+        let analytics = dynamic_service
+            .resources
+            .iter()
+            .find(|resource| resource.resource_name == "AnalyticsEvent")
+            .unwrap()
+            .clone();
+
+        // Anonymous create succeeds without leaking body or Location.
+        let mut anon_payload = serde_json::Map::new();
+        anon_payload.insert("event".into(), json!("anon_click"));
+        let anon_resp = super::create_handler(
+            test::TestRequest::post()
+                .uri("/api/analytics_event")
+                .to_http_request(),
+            anon_payload,
+            None,
+            web::Data::new(state.clone()),
+            analytics.clone(),
+        )
+        .await;
+        assert_eq!(anon_resp.status(), StatusCode::CREATED);
+        assert!(anon_resp.headers().get("Location").is_none());
+        assert!(
+            actix_web::body::to_bytes(anon_resp.into_body())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        // Authenticated caller with no tenant_id claim stamps user_id and NULL tenant_id.
+        let mut auth_payload = serde_json::Map::new();
+        auth_payload.insert("event".into(), json!("onboarding_click"));
+        let auth_resp = super::create_handler(
+            test::TestRequest::post()
+                .uri("/api/analytics_event")
+                .to_http_request(),
+            auth_payload,
+            Some(auth::UserContext {
+                id: 55,
+                roles: vec!["user".into()],
+                claims: Default::default(),
+            }),
+            web::Data::new(state.clone()),
+            analytics,
+        )
+        .await;
+        assert_eq!(auth_resp.status(), StatusCode::CREATED);
+
+        let null_tenant_count: i64 = query_scalar::<sqlx::Any, i64>(
+            "SELECT COUNT(*) FROM analytics_event WHERE tenant_id IS NULL",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(null_tenant_count, 2);
+
+        let stamped_user_count: i64 = query_scalar::<sqlx::Any, i64>(
+            "SELECT COUNT(*) FROM analytics_event WHERE user_id = 55 AND tenant_id IS NULL",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(stamped_user_count, 1);
     }
 
     fn hybrid_read_token(user_id: i64, roles: &[&str]) -> String {

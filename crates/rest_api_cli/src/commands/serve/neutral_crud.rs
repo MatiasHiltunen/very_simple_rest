@@ -24,6 +24,7 @@ use super::{DynamicResource, FieldKind};
 pub(super) fn config_for(resource: &DynamicResource) -> Option<TextCrudConfig> {
     if resource.db != DbBackend::Sqlite
         || !resource.read_requires_auth
+        || !resource.create_requires_auth
         || resource.fields.len() != 2
         || resource.policies.read.is_some()
         || resource.policies.create_require.is_some()

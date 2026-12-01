@@ -119,6 +119,7 @@ mod tests {
             audit: None,
             is_audit_sink: false,
             read_requires_auth: false,
+            create_requires_auth: true,
             hybrid: None,
             nested_relations: Vec::new(),
             many_to_many_routes: Vec::new(),

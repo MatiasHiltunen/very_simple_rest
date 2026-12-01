@@ -153,13 +153,30 @@ async fn create_field_value(
     resource: &RuntimeResource,
     field: &RuntimeField,
     payload: &Map<String, Value>,
-    principal: &PolicyPrincipal<'_>,
+    principal: Option<&PolicyPrincipal<'_>>,
     is_admin: bool,
     authorizer: &impl HybridCreateAuthorizer,
 ) -> Result<RuntimeBoundValue, WriteInputError> {
     if let Some(source) = resource.create_assignment_sources.get(&field.name) {
+        let nullable = resource
+            .policies
+            .create
+            .iter()
+            .any(|assignment| assignment.field == field.name && assignment.nullable);
         let claim_name = match source {
-            PolicyValueSource::UserId => return Ok(RuntimeBoundValue::Integer(principal.user_id)),
+            PolicyValueSource::UserId => {
+                return match principal {
+                    Some(principal) => Ok(RuntimeBoundValue::Integer(principal.user_id)),
+                    None if nullable => Ok(RuntimeBoundValue::Null),
+                    None => Err(WriteInputError::Forbidden {
+                        code: "unauthorized",
+                        message: format!(
+                            "Authentication is required for create field `{}`",
+                            field.api_name
+                        ),
+                    }),
+                };
+            }
             PolicyValueSource::Claim(name) => name,
             PolicyValueSource::InputField(_) => {
                 return Err(WriteInputError::Internal(
@@ -167,16 +184,18 @@ async fn create_field_value(
                 ));
             }
         };
-        let claim_value = principal
-            .claims
-            .get(claim_name)
-            .and_then(|value| match field.kind {
-                FieldKind::Integer => value.as_i64().map(RuntimeBoundValue::Integer),
-                FieldKind::Boolean => value.as_bool().map(RuntimeBoundValue::Bool),
-                _ => value
-                    .as_str()
-                    .map(|value| RuntimeBoundValue::Text(value.to_owned())),
-            });
+        let claim_value = principal.and_then(|principal| {
+            principal
+                .claims
+                .get(claim_name)
+                .and_then(|value| match field.kind {
+                    FieldKind::Integer => value.as_i64().map(RuntimeBoundValue::Integer),
+                    FieldKind::Boolean => value.as_bool().map(RuntimeBoundValue::Bool),
+                    _ => value
+                        .as_str()
+                        .map(|value| RuntimeBoundValue::Text(value.to_owned())),
+                })
+        });
         let rule = resource
             .create_fields
             .iter()
@@ -187,12 +206,27 @@ async fn create_field_value(
             if let Some(value) = payload.get(&field.api_name) {
                 return parse_body_value(field, Some(value), true);
             }
+            if nullable {
+                return Ok(claim_value.unwrap_or(RuntimeBoundValue::Null));
+            }
             return claim_value.ok_or_else(|| missing_create_field(field));
         }
         if let Some(value) = claim_value {
             return Ok(value);
         }
+        if nullable {
+            return Ok(RuntimeBoundValue::Null);
+        }
         if allow_hybrid_runtime {
+            let Some(principal) = principal else {
+                return Err(WriteInputError::Forbidden {
+                    code: "unauthorized",
+                    message: format!(
+                        "Authentication is required for create scope field `{}`",
+                        field.api_name
+                    ),
+                });
+            };
             let raw_scope = payload
                 .get(&field.api_name)
                 .ok_or_else(|| missing_create_field(field))?;
@@ -252,7 +286,7 @@ async fn create_field_value(
 pub async fn prepare_create(
     resource: &RuntimeResource,
     payload: &Map<String, Value>,
-    principal: &PolicyPrincipal<'_>,
+    principal: Option<&PolicyPrincipal<'_>>,
     is_admin: bool,
     authorizer: &impl HybridCreateAuthorizer,
 ) -> Result<PreparedCreate, WriteInputError> {
@@ -433,6 +467,7 @@ mod tests {
             audit: None,
             is_audit_sink: false,
             read_requires_auth: false,
+            create_requires_auth: true,
             hybrid: None,
             nested_relations: Vec::new(),
             many_to_many_routes: Vec::new(),
@@ -472,10 +507,10 @@ mod tests {
         let prepared = prepare_create(
             &resource,
             &payload(json!({"tenant": 99})),
-            &PolicyPrincipal {
+            Some(&PolicyPrincipal {
                 user_id: 11,
                 claims: &claims,
-            },
+            }),
             false,
             &grant,
         )
@@ -497,10 +532,10 @@ mod tests {
         let prepared = prepare_create(
             &resource,
             &payload(json!({"tenant": 42})),
-            &PolicyPrincipal {
+            Some(&PolicyPrincipal {
                 user_id: 11,
                 claims: &claims,
-            },
+            }),
             false,
             &grant,
         )
@@ -532,9 +567,15 @@ mod tests {
             claims: &claims,
         };
         let input = payload(json!({"tenant": 42}));
-        let denied = prepare_create(&resource, &input, &principal, false, &Grant::new(Ok(false)))
-            .await
-            .unwrap_err();
+        let denied = prepare_create(
+            &resource,
+            &input,
+            Some(&principal),
+            false,
+            &Grant::new(Ok(false)),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(
             denied,
             WriteInputError::Forbidden {
@@ -545,7 +586,7 @@ mod tests {
         let failed = prepare_create(
             &resource,
             &input,
-            &principal,
+            Some(&principal),
             false,
             &Grant::new(Err("database unavailable".into())),
         )
@@ -557,7 +598,7 @@ mod tests {
         let missing = prepare_create(
             &resource,
             &Map::new(),
-            &principal,
+            Some(&principal),
             false,
             &Grant::new(Ok(true)),
         )
@@ -577,7 +618,7 @@ mod tests {
         };
         let input = payload(json!({"tenant": 42}));
         let grant = Grant::new(Err("must not call grants".into()));
-        let error = prepare_create(&resource, &input, &principal, true, &grant)
+        let error = prepare_create(&resource, &input, Some(&principal), true, &grant)
             .await
             .unwrap_err();
         assert!(matches!(
@@ -588,14 +629,14 @@ mod tests {
             }
         ));
         resource.create_fields[0].allow_admin_override = true;
-        let prepared = prepare_create(&resource, &input, &principal, true, &grant)
+        let prepared = prepare_create(&resource, &input, Some(&principal), true, &grant)
             .await
             .unwrap();
         assert_eq!(
             prepared.effective_values()["tenant_id"],
             RuntimeBoundValue::Integer(42)
         );
-        let missing = prepare_create(&resource, &Map::new(), &principal, true, &grant)
+        let missing = prepare_create(&resource, &Map::new(), Some(&principal), true, &grant)
             .await
             .unwrap_err();
         assert!(matches!(missing, WriteInputError::Validation(_)));
@@ -620,10 +661,10 @@ mod tests {
         let error = prepare_create(
             &resource,
             &Map::new(),
-            &PolicyPrincipal {
+            Some(&PolicyPrincipal {
                 user_id: 11,
                 claims: &claims,
-            },
+            }),
             false,
             &grant,
         )
@@ -634,10 +675,10 @@ mod tests {
         let prepared = prepare_create(
             &resource,
             &Map::new(),
-            &PolicyPrincipal {
+            Some(&PolicyPrincipal {
                 user_id: 11,
                 claims: &claims,
-            },
+            }),
             false,
             &grant,
         )
@@ -645,6 +686,109 @@ mod tests {
         .unwrap();
         assert_eq!(prepared.assignments.len(), 1);
         assert_eq!(prepared.assignments[0].field_name, "name");
+    }
+
+    #[tokio::test]
+    async fn nullable_create_assignments_stamp_null_for_anonymous_and_missing_claims() {
+        let mut user_id = field("user_id", FieldKind::Integer);
+        user_id.optional = true;
+        let mut tenant_id = field("tenant_id", FieldKind::Integer);
+        tenant_id.optional = true;
+        let event = field("event", FieldKind::Text);
+        let mut resource = resource(vec![user_id, tenant_id, event]);
+        resource.create_requires_auth = false;
+        resource
+            .create_assignment_sources
+            .insert("user_id".into(), PolicyValueSource::UserId);
+        resource.create_assignment_sources.insert(
+            "tenant_id".into(),
+            PolicyValueSource::Claim("tenant_id".into()),
+        );
+        resource.policies.create = vec![
+            crate::authz::policy::PolicyAssignment {
+                field: "user_id".into(),
+                source: PolicyValueSource::UserId,
+                nullable: true,
+            },
+            crate::authz::policy::PolicyAssignment {
+                field: "tenant_id".into(),
+                source: PolicyValueSource::Claim("tenant_id".into()),
+                nullable: true,
+            },
+        ];
+        resource.create_fields[1].allow_admin_override = true;
+        let grant = Grant::new(Err("must not call grants".into()));
+        let input = payload(json!({"event": "page_view"}));
+
+        // Anonymous caller: both stamp NULL.
+        let anon = prepare_create(&resource, &input, None, false, &grant)
+            .await
+            .unwrap();
+        assert_eq!(anon.effective_values()["user_id"], RuntimeBoundValue::Null);
+        assert_eq!(
+            anon.effective_values()["tenant_id"],
+            RuntimeBoundValue::Null
+        );
+
+        // Authenticated caller without tenant_id claim: user_id stamped, tenant_id NULL.
+        let empty_claims = BTreeMap::new();
+        let onboarding = prepare_create(
+            &resource,
+            &input,
+            Some(&PolicyPrincipal {
+                user_id: 77,
+                claims: &empty_claims,
+            }),
+            false,
+            &grant,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            onboarding.effective_values()["user_id"],
+            RuntimeBoundValue::Integer(77)
+        );
+        assert_eq!(
+            onboarding.effective_values()["tenant_id"],
+            RuntimeBoundValue::Null
+        );
+
+        // Authenticated caller with tenant_id claim: both stamped.
+        let claims = BTreeMap::from([("tenant_id".into(), json!(9))]);
+        let scoped = prepare_create(
+            &resource,
+            &input,
+            Some(&PolicyPrincipal {
+                user_id: 77,
+                claims: &claims,
+            }),
+            false,
+            &grant,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            scoped.effective_values()["tenant_id"],
+            RuntimeBoundValue::Integer(9)
+        );
+
+        // Admin without claim or payload override: stamps NULL instead of erroring.
+        let admin = prepare_create(
+            &resource,
+            &input,
+            Some(&PolicyPrincipal {
+                user_id: 1,
+                claims: &empty_claims,
+            }),
+            true,
+            &grant,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            admin.effective_values()["tenant_id"],
+            RuntimeBoundValue::Null
+        );
     }
 
     #[test]

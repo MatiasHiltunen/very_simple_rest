@@ -557,6 +557,7 @@ fn parse_assignment_policy(value: &str, span: proc_macro2::Span) -> syn::Result<
         return Ok(PolicyAssignment {
             field,
             source: PolicyValueSource::UserId,
+            nullable: false,
         });
     }
 
@@ -568,7 +569,11 @@ fn parse_assignment_policy(value: &str, span: proc_macro2::Span) -> syn::Result<
     }
 
     let (field, source) = parse_assignment_expression(value, span)?;
-    Ok(PolicyAssignment { field, source })
+    Ok(PolicyAssignment {
+        field,
+        source,
+        nullable: false,
+    })
 }
 
 fn parse_legacy_policy_field(value: &str, kind: RowPolicyKind) -> Option<String> {

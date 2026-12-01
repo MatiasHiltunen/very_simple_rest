@@ -750,15 +750,25 @@ object or just a type such as `title: String`.",
     push_section(
         &mut markdown,
         "Resource Access",
-        "Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role.",
-        &[row(
-            "resources[].access.read",
-            "String",
-            "`inferred`",
-            "No",
-            "`inferred`, `public`, or `authenticated`",
-            "Use `public` for anonymous reads and `authenticated` to require a valid user token/session without a specific role. `public` cannot be combined with `roles.read` or `user.*` / `claim.*` read row policies.",
-        )],
+        "Resource access controls whether reads stay legacy/inferred, become explicitly public, or require any authenticated user even without a role, and whether creates allow anonymous ingestion.",
+        &[
+            row(
+                "resources[].access.read",
+                "String",
+                "`inferred`",
+                "No",
+                "`inferred`, `public`, or `authenticated`",
+                "Use `public` for anonymous reads and `authenticated` to require a valid user token/session without a specific role. `public` cannot be combined with `roles.read` or `user.*` / `claim.*` read row policies.",
+            ),
+            row(
+                "resources[].access.create",
+                "String",
+                "`authenticated`",
+                "No",
+                "`authenticated` or `public`",
+                "Use `public` for anonymous writes (for example telemetry or contact forms). Optional credentials are still extracted when present so `value_or_null` create assignments can stamp authenticated identity. `public` cannot be combined with `roles.create`, required (`value`) create assignments, or `user.*` / `claim.*` create `require` policies.",
+            ),
+        ],
     );
 
     push_section(
@@ -998,8 +1008,8 @@ legacy flat assignment list and an object form with `assign` plus `require`.",
                 "PolicyAssignment, [PolicyAssignment], { assign, require }",
                 "None",
                 "No",
-                "`field=user.id`, `field=claim.<name>`, `{ field, value }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter | [PolicyFilter] | PolicyGroup }`",
-                "Assigns values during create operations and can also enforce preconditions before insert. `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.<field>` sources for the proposed create payload. `Owner` syntax is rejected here.",
+                "`field=user.id`, `field=claim.<name>`, `{ field, value }`, `{ field, value_or_null }`, `SetOwner:field`, `{ assign: [...], require: PolicyFilter | [PolicyFilter] | PolicyGroup }`",
+                "Assigns values during create operations and can also enforce preconditions before insert. `{ field, value_or_null }` stamps the resolved `user.id` or `claim.<name>` when present and writes `NULL` otherwise (target field must be nullable). `require` uses the same boolean filter tree as `read` / `update` / `delete`, plus `input.<field>` sources for the proposed create payload. `Owner` syntax is rejected here.",
             ),
             row(
                 "resources[].policies.update",
@@ -2762,9 +2772,9 @@ configurable only by explicit Rust consumers, not through EON.",
                 "security.auth.email.public_base_url",
                 "String",
                 "None",
-                "No",
-                "Absolute URL",
-                "Used when generating absolute links in auth emails.",
+                "Required to send auth email",
+                "HTTPS URL, or HTTP loopback for development",
+                "Trusted base for auth email links; no request Host fallback. Missing/invalid values fail at email issuance.",
             ),
             row(
                 "security.auth.email.provider",
@@ -3253,6 +3263,12 @@ mod tests {
             .join("eon-reference.md")
     }
 
+    fn book_reference_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/src/reference")
+            .join("eon-reference.md")
+    }
+
     fn read_to_string(path: &Path) -> String {
         fs::read_to_string(path).expect("file should be readable")
     }
@@ -3297,9 +3313,14 @@ mod tests {
 
     #[test]
     fn checked_in_reference_matches_generator() {
+        let expected = normalize_text(&render_eon_reference_markdown());
         assert_eq!(
             normalize_text(&read_to_string(&repo_reference_path())),
-            normalize_text(&render_eon_reference_markdown())
+            expected
+        );
+        assert_eq!(
+            normalize_text(&read_to_string(&book_reference_path())),
+            expected
         );
     }
 

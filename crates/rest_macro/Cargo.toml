@@ -6,7 +6,9 @@ name = "rest_macro"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+description = "Procedural macros for very_simple_rest"
 license.workspace = true
+repository.workspace = true
 
 [lib]
 proc-macro = true

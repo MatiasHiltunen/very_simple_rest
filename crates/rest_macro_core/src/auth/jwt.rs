@@ -286,6 +286,7 @@ fn extract_ec_public_coordinates(
     Ok((URL_SAFE_NO_PAD.encode(x), URL_SAFE_NO_PAD.encode(y)))
 }
 
+#[cfg(test)]
 pub(crate) use vsr_runtime::auth::builtin::AccessClaims as Claims;
 
 pub(crate) fn validation_for_settings(

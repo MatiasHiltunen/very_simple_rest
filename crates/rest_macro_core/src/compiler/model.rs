@@ -43,7 +43,8 @@ pub use scalars::{
     DbBackend, GENERATED_DATE_ALIAS, GENERATED_DATETIME_ALIAS, GENERATED_DECIMAL_ALIAS,
     GENERATED_JSON_ALIAS, GENERATED_JSON_ARRAY_ALIAS, GENERATED_JSON_OBJECT_ALIAS,
     GENERATED_TIME_ALIAS, GENERATED_UUID_ALIAS, GeneratedTemporalKind, GeneratedValue,
-    ResourceAccess, ResourceReadAccess, RoleRequirements, StructuredScalarKind,
+    ResourceAccess, ResourceCreateAccess, ResourceReadAccess, RoleRequirements,
+    StructuredScalarKind,
 };
 
 pub use policies::{
@@ -70,7 +71,8 @@ pub use specs::{
 };
 
 pub use helpers::{
-    apply_service_read_access_defaults, base_type, default_service_database_url,
+    apply_service_read_access_defaults, base_type, create_requires_auth,
+    default_service_database_url,
     generated_temporal_kind_for_field, infer_sql_type, is_bool_type, is_date_type,
     is_datetime_type, is_decimal_type, is_enum_field, is_integer_sql_type, is_json_array_type,
     is_json_object_type, is_json_type, is_list_field, is_optional_type, is_structured_scalar_type,

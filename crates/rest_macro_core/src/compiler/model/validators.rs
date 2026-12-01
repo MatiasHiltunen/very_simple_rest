@@ -30,7 +30,7 @@ use super::policies::{
     PolicyFilter, PolicyFilterExpression, PolicyFilterOperator, PolicyLiteralValue,
     PolicyValueSource, RowPolicies, read_filter_uses_principal_values,
 };
-use super::scalars::{DbBackend, GeneratedValue, ResourceReadAccess};
+use super::scalars::{DbBackend, GeneratedValue, ResourceCreateAccess, ResourceReadAccess};
 use super::specs::{
     FieldSpec, ReferentialAction, ResourceSpec, is_valid_sql_identifier, validate_sql_identifier,
 };
@@ -39,28 +39,63 @@ use super::validation::{
 };
 
 pub fn validate_resource_access(resource: &ResourceSpec, span: Span) -> syn::Result<()> {
-    if resource.access.read != ResourceReadAccess::Public {
-        return Ok(());
+    if resource.access.read == ResourceReadAccess::Public {
+        if resource.roles.read.is_some() {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "resource `{}` cannot combine `access.read = public` with `roles.read`",
+                    resource.struct_ident,
+                ),
+            ));
+        }
+
+        if read_filter_uses_principal_values(resource.policies.read.as_ref()) {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "resource `{}` cannot use `access.read = public` with read row policies that depend on `user.*` or `claim.*` values",
+                    resource.struct_ident,
+                ),
+            ));
+        }
     }
 
-    if resource.roles.read.is_some() {
-        return Err(syn::Error::new(
-            span,
-            format!(
-                "resource `{}` cannot combine `access.read = public` with `roles.read`",
-                resource.struct_ident,
-            ),
-        ));
-    }
+    if resource.access.create == ResourceCreateAccess::Public {
+        if resource.roles.create.is_some() {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "resource `{}` cannot combine `access.create = public` with `roles.create`",
+                    resource.struct_ident,
+                ),
+            ));
+        }
 
-    if read_filter_uses_principal_values(resource.policies.read.as_ref()) {
-        return Err(syn::Error::new(
-            span,
-            format!(
-                "resource `{}` cannot use `access.read = public` with read row policies that depend on `user.*` or `claim.*` values",
-                resource.struct_ident,
-            ),
-        ));
+        if let Some(required_assignment) = resource
+            .policies
+            .create
+            .iter()
+            .find(|assignment| !assignment.nullable)
+        {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "resource `{}` cannot use `access.create = public` with required create assignment on field `{}`; use `value_or_null` on a nullable field instead",
+                    resource.struct_ident, required_assignment.field,
+                ),
+            ));
+        }
+
+        if read_filter_uses_principal_values(resource.policies.create_require.as_ref()) {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "resource `{}` cannot use `access.create = public` with create `require` policies that depend on `user.*` or `claim.*` values",
+                    resource.struct_ident,
+                ),
+            ));
+        }
     }
 
     Ok(())
@@ -2180,7 +2215,16 @@ fn validate_policy_assignments(
 ) -> syn::Result<()> {
     let mut seen_fields = HashSet::new();
     for policy in policies {
-        validate_policy_field(fields, scope, &policy.field, span)?;
+        let field = validate_policy_field(fields, scope, &policy.field, span)?;
+        if policy.nullable && !is_optional_type(&field.ty) {
+            return Err(syn::Error::new(
+                span,
+                format!(
+                    "row policy `{scope}` uses `value_or_null` for non-nullable field `{}`",
+                    policy.field
+                ),
+            ));
+        }
         if !seen_fields.insert(policy.field.clone()) {
             return Err(syn::Error::new(
                 span,

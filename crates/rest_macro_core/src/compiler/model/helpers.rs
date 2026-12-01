@@ -15,7 +15,7 @@ use super::scalars::{
     DbBackend, GENERATED_DATETIME_ALIAS, GENERATED_DATE_ALIAS, GENERATED_DECIMAL_ALIAS,
     GENERATED_JSON_ALIAS, GENERATED_JSON_ARRAY_ALIAS, GENERATED_JSON_OBJECT_ALIAS,
     GENERATED_TIME_ALIAS, GENERATED_UUID_ALIAS, GeneratedTemporalKind, GeneratedValue,
-    ResourceReadAccess, StructuredScalarKind,
+    ResourceCreateAccess, ResourceReadAccess, StructuredScalarKind,
 };
 use super::specs::{FieldSpec, ResourceSpec};
 use super::validation::FieldTransform;
@@ -202,6 +202,13 @@ pub fn read_requires_auth(resource: &ResourceSpec) -> bool {
         ResourceReadAccess::Inferred => {
             resource.roles.read.is_some() || resource.policies.has_read_filters()
         }
+    }
+}
+
+pub fn create_requires_auth(resource: &ResourceSpec) -> bool {
+    match resource.access.create {
+        ResourceCreateAccess::Public => false,
+        ResourceCreateAccess::Authenticated => true,
     }
 }
 

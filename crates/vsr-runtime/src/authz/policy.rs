@@ -310,6 +310,8 @@ pub struct PolicyAssignment {
     pub field: String,
     /// Source of the value.
     pub source: PolicyValueSource,
+    /// Stamp `NULL` instead of rejecting when the principal or claim is absent.
+    pub nullable: bool,
 }
 
 /// Row access filters and create assignments for one resource.

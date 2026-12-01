@@ -1,0 +1,50 @@
+module: "public_create_api"
+db: "Sqlite"
+
+resources: {
+    AnalyticsEvent: {
+        table: "analytics_event"
+        access: {
+            read: "authenticated"
+            create: "public"
+        }
+        roles: {
+            read: "tenant_admin"
+            update: "tenant_admin"
+            delete: "tenant_admin"
+        }
+        policies: {
+            create: [
+                { field: "tenant_id", value_or_null: "claim.tenant_id" }
+                { field: "user_id", value_or_null: "user.id" }
+            ]
+        }
+        fields: {
+            id: { type: I64, id: true, generated: AutoIncrement }
+            event: String
+            tenant_id: { type: I64, nullable: true }
+            user_id: { type: I64, nullable: true }
+        }
+    }
+    OnboardingEvent: {
+        table: "onboarding_event"
+        access: {
+            read: "authenticated"
+        }
+        roles: {
+            read: "tenant_admin"
+        }
+        policies: {
+            create: [
+                { field: "tenant_id", value_or_null: "claim.tenant_id" }
+                { field: "user_id", value: "user.id" }
+            ]
+        }
+        fields: {
+            id: { type: I64, id: true, generated: AutoIncrement }
+            step: String
+            tenant_id: { type: I64, nullable: true }
+            user_id: I64
+        }
+    }
+}
