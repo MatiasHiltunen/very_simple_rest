@@ -153,9 +153,7 @@ impl ResponseEnvelope {
     pub fn try_json(body: impl serde::Serialize) -> Result<Self, serde_json::Error> {
         let bytes = serde_json::to_vec(&body)?;
         let mut headers = HeaderFields::default();
-        headers
-            .append("content-type", b"application/json")
-            .expect("static header");
+        let _ = headers.append("content-type", b"application/json");
         Ok(Self {
             status: 200,
             headers,
@@ -175,7 +173,7 @@ impl ResponseEnvelope {
     /// Convenience constructor for a JSON error response.
     pub fn error(status: u16, message: &str) -> Self {
         let body = serde_json::json!({"error": message});
-        let mut response = Self::try_json(body).expect("JSON string values serialize");
+        let mut response = Self::try_json(body).unwrap_or_else(|_| Self::status(status));
         response.status = status;
         response
     }
@@ -217,7 +215,7 @@ where
 
 /// Receives framework-agnostic route + handler pairs.
 ///
-/// The shared RouteTable implements this contract and validates routes before
+/// The shared `RouteTable` implements this contract and validates routes before
 /// either framework binds. Legacy code generation is not yet a consumer.
 pub trait RouteRegistry: Send + 'static {
     /// Register a handler for `method` at `path`.
@@ -254,7 +252,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             readiness: Readiness::default(),
-            addr: "0.0.0.0:8080".parse().unwrap(),
+            addr: SocketAddr::from(([0, 0, 0, 0], 8080)),
             tls: None,
             workers: None,
             shutdown_timeout: std::time::Duration::from_secs(30),
@@ -292,6 +290,7 @@ pub struct TlsConfig {
 /// Implementors:
 /// - `ActixHttpServer` — behind the opt-in `http-actix` feature.
 /// - `AxumHttpServer` — behind the opt-in `http-axum` feature.
+///
 /// Neither backend is enabled by default in this crate.
 ///
 /// # Contract
@@ -319,7 +318,7 @@ pub trait HttpServer: Send + Sync + 'static {
 }
 
 /// Observable lifecycle shared by transport-specific running server handles.
-/// Dropping a handle requests immediate shutdown; use HttpServer::shutdown to drain.
+/// Dropping a handle requests immediate shutdown; use `HttpServer::shutdown` to drain.
 pub trait ServerHandle: Send + 'static {
     /// Bound addresses, including OS-assigned ports.
     fn addresses(&self) -> &[SocketAddr];

@@ -218,10 +218,8 @@ fn forwarded_chain(headers: &HeaderFields, name: &str) -> Result<Option<Vec<IpAd
                 let mut address = None;
                 for part in entry.split(';') {
                     let (key, value) = part.trim().split_once('=').ok_or(())?;
-                    if key.eq_ignore_ascii_case("for") {
-                        if address.replace(value).is_some() {
-                            return Err(());
-                        }
+                    if key.eq_ignore_ascii_case("for") && address.replace(value).is_some() {
+                        return Err(());
                     }
                 }
                 address.ok_or(())?

@@ -54,6 +54,7 @@ impl RangeValidation {
 }
 
 /// Field rules lowered from the service schema and enforced at runtime.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldValidation {
     /// Require ASCII characters.
@@ -112,16 +113,8 @@ impl FieldValidation {
             && self.prefix.is_none()
             && self.suffix.is_none()
             && self.pattern.is_none()
-            && self
-                .length
-                .as_ref()
-                .map(LengthValidation::is_empty)
-                .unwrap_or(true)
-            && self
-                .range
-                .as_ref()
-                .map(RangeValidation::is_empty)
-                .unwrap_or(true)
+            && self.length.as_ref().is_none_or(LengthValidation::is_empty)
+            && self.range.as_ref().is_none_or(RangeValidation::is_empty)
             && self.inner.is_none()
     }
 
@@ -154,6 +147,7 @@ pub enum NumericBound {
 
 impl NumericBound {
     /// Convert either bound to floating point for comparisons.
+    #[allow(clippy::cast_precision_loss)]
     pub fn as_f64(&self) -> f64 {
         match self {
             Self::Integer(value) => *value as f64,
@@ -208,6 +202,7 @@ impl GeneratedValue {
 }
 
 /// Compiler-lowered description used by native field validation and SQL bindings.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone)]
 pub struct RuntimeField {
     /// Internal database field name.

@@ -1,4 +1,4 @@
-//! SQLx and local Turso adapters for native CRUD and audited transactions.
+//! `SQLx` and local Turso adapters for native CRUD and audited transactions.
 
 use serde_json::Value;
 

@@ -149,6 +149,7 @@ fn should_insert_field(resource: &RuntimeResource, field: &RuntimeField) -> bool
             || resource.create_assignment_sources.contains_key(&field.name))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn create_field_value(
     resource: &RuntimeResource,
     field: &RuntimeField,
@@ -350,7 +351,7 @@ pub fn prepare_action_update(
                 RuntimeActionAssignmentSource::Literal(value) => value.clone(),
                 RuntimeActionAssignmentSource::InputField(name) => {
                     let mut input_field = field.clone();
-                    input_field.api_name = name.clone();
+                    input_field.api_name.clone_from(name);
                     let value = parse_body_value(&input_field, payload.get(name), field.optional)?;
                     validate(&input_field, &value)?;
                     value

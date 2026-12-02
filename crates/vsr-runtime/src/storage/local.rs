@@ -80,6 +80,11 @@ impl LocalFsStorage {
                 format!("failed to resolve storage root `{}`: {e}", root.display()).into(),
             )
         })?;
+        LocalTransaction::lock(&root).map_err(|e| {
+            VsrError::Other(
+                format!("failed to initialize storage journal at `{}`: {e}", root.display()).into(),
+            )
+        })?;
         Ok(Self { root })
     }
 
@@ -88,12 +93,18 @@ impl LocalFsStorage {
         &self.root
     }
 
-    // ── Internal helpers ──────────────────────────────────────────────────────
-
-    fn object_path(&self, key: &StorageKey) -> VsrResult<PathBuf> {
+    /// Resolve the local filesystem path for an object key under [`Self::root`].
+    pub fn object_path(&self, key: &StorageKey) -> VsrResult<PathBuf> {
         key.require_object()?;
         Ok(key_to_path(&self.root, key))
     }
+
+    /// Resolve the `.vsr-meta/` JSON sidecar path for an object key under [`Self::root`].
+    pub fn metadata_path(&self, key: &StorageKey) -> VsrResult<PathBuf> {
+        self.meta_path(key)
+    }
+
+    // ── Internal helpers ──────────────────────────────────────────────────────
 
     fn meta_path(&self, key: &StorageKey) -> VsrResult<PathBuf> {
         key.require_object()?;
@@ -275,15 +286,11 @@ impl LocalFsStorage {
             .map_err(|e| VsrError::Other(format!("storage transaction failed: {e}").into()))
     }
 
-    fn stat_to_metadata(
-        &self,
-        fs_meta: &fs::Metadata,
-        persisted: PersistedMeta,
-    ) -> StorageMetadata {
+    fn stat_to_metadata(fs_meta: &fs::Metadata, persisted: PersistedMeta) -> StorageMetadata {
         let last_modified = fs_meta.modified().ok().and_then(|t| {
             t.duration_since(std::time::UNIX_EPOCH)
                 .ok()
-                .map(|d| d.as_secs() as i64)
+                .map(|d| d.as_secs().cast_signed())
         });
         StorageMetadata {
             content_type: persisted.content_type,
@@ -295,77 +302,102 @@ impl LocalFsStorage {
 }
 
 impl ObjectStorage for LocalFsStorage {
-    async fn get(&self, key: &StorageKey) -> VsrResult<Option<StorageObject>> {
-        let _tx = self.transaction()?;
-        let path = self.object_path(key)?;
-        if !self.existing_regular_file(&path, "object")? {
-            return Ok(None);
-        }
-        let bytes = match fs::read(&path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => {
-                return Err(VsrError::Other(
-                    format!("storage read failed for `{key}`: {e}").into(),
-                ));
+    fn get(
+        &self,
+        key: &StorageKey,
+    ) -> impl std::future::Future<Output = VsrResult<Option<StorageObject>>> + Send {
+        std::future::ready((|| {
+            let _tx = self.transaction()?;
+            let path = self.object_path(key)?;
+            if !self.existing_regular_file(&path, "object")? {
+                return Ok(None);
             }
-        };
-        let fs_meta = fs::metadata(&path)
-            .map_err(|e| VsrError::Other(format!("storage stat failed for `{key}`: {e}").into()))?;
-        let persisted = self.read_meta(key)?;
-        Ok(Some(StorageObject {
-            key: key.clone(),
-            data: Bytes::from(bytes),
-            metadata: self.stat_to_metadata(&fs_meta, persisted),
-        }))
+            let bytes = match fs::read(&path) {
+                Ok(b) => b,
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(e) => {
+                    return Err(VsrError::Other(
+                        format!("storage read failed for `{key}`: {e}").into(),
+                    ));
+                }
+            };
+            let fs_meta = fs::metadata(&path).map_err(|e| {
+                VsrError::Other(format!("storage stat failed for `{key}`: {e}").into())
+            })?;
+            let persisted = self.read_meta(key)?;
+            Ok(Some(StorageObject {
+                key: key.clone(),
+                data: Bytes::from(bytes),
+                metadata: Self::stat_to_metadata(&fs_meta, persisted),
+            }))
+        })())
     }
 
-    async fn put(&self, key: &StorageKey, data: Bytes, metadata: StorageMetadata) -> VsrResult<()> {
-        let tx = self.transaction()?;
-        let path = self.object_path(key)?;
-        let meta_path = self.meta_path(key)?;
+    fn put(
+        &self,
+        key: &StorageKey,
+        data: Bytes,
+        metadata: StorageMetadata,
+    ) -> impl std::future::Future<Output = VsrResult<()>> + Send {
+        std::future::ready((|| {
+            let tx = self.transaction()?;
+            let path = self.object_path(key)?;
+            let meta_path = self.meta_path(key)?;
 
-        self.ensure_safe_parent(&path, "object")?;
-        self.ensure_safe_parent(&meta_path, "metadata")?;
-        self.existing_regular_file(&path, "object")?;
-        self.existing_regular_file(&meta_path, "metadata")?;
+            self.ensure_safe_parent(&path, "object")?;
+            self.ensure_safe_parent(&meta_path, "metadata")?;
+            self.existing_regular_file(&path, "object")?;
+            self.existing_regular_file(&meta_path, "metadata")?;
 
-        let meta = serde_json::to_vec(&PersistedMeta {
-            content_type: metadata.content_type,
-            tags: metadata.tags,
-        })
-        .map_err(|e| VsrError::Other(format!("metadata serialization failed: {e}").into()))?;
-        tx.put(&path, &meta_path, &data, &meta).map_err(|e| {
-            VsrError::Other(format!("storage publication failed for `{key}`: {e}").into())
-        })
+            let meta = serde_json::to_vec(&PersistedMeta {
+                content_type: metadata.content_type,
+                tags: metadata.tags,
+            })
+            .map_err(|e| VsrError::Other(format!("metadata serialization failed: {e}").into()))?;
+            tx.put(&path, &meta_path, &data, &meta).map_err(|e| {
+                VsrError::Other(format!("storage publication failed for `{key}`: {e}").into())
+            })
+        })())
     }
 
-    async fn delete(&self, key: &StorageKey) -> VsrResult<()> {
-        let tx = self.transaction()?;
-        let path = self.object_path(key)?;
-        let meta_path = self.meta_path(key)?;
-        tx.delete(&path, &meta_path).map_err(|e| {
-            VsrError::Other(format!("storage deletion failed for `{key}`: {e}").into())
-        })
+    fn delete(
+        &self,
+        key: &StorageKey,
+    ) -> impl std::future::Future<Output = VsrResult<()>> + Send {
+        std::future::ready((|| {
+            let tx = self.transaction()?;
+            let path = self.object_path(key)?;
+            let meta_path = self.meta_path(key)?;
+            tx.delete(&path, &meta_path).map_err(|e| {
+                VsrError::Other(format!("storage deletion failed for `{key}`: {e}").into())
+            })
+        })())
     }
 
-    async fn list(&self, prefix: &StorageKey) -> VsrResult<Vec<StorageKey>> {
-        let _tx = self.transaction()?;
-        prefix.validate()?;
-        let mut keys = Vec::new();
-        collect_object_keys(&self.root, &self.root, prefix.as_str(), &mut keys)?;
-        keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        Ok(keys)
+    fn list(
+        &self,
+        prefix: &StorageKey,
+    ) -> impl std::future::Future<Output = VsrResult<Vec<StorageKey>>> + Send {
+        std::future::ready((|| {
+            let _tx = self.transaction()?;
+            prefix.validate()?;
+            let mut keys = Vec::new();
+            collect_object_keys(&self.root, &self.root, prefix.as_str(), &mut keys)?;
+            keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+            Ok(keys)
+        })())
     }
 
-    async fn presigned_url(
+    fn presigned_url(
         &self,
         key: &StorageKey,
         _expires_in: Duration,
-    ) -> VsrResult<Option<String>> {
-        key.require_object()?;
-        // Local filesystem does not support pre-signed URLs.
-        Ok(None)
+    ) -> impl std::future::Future<Output = VsrResult<Option<String>>> + Send {
+        std::future::ready((|| {
+            key.require_object()?;
+            // Local filesystem does not support pre-signed URLs.
+            Ok(None)
+        })())
     }
 }
 

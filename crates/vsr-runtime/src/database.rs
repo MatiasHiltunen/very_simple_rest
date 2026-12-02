@@ -23,7 +23,7 @@ pub struct DatabaseConfig {
 /// Engine selected for service database connections.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DatabaseEngine {
-    /// Use SQLx with the service database URL.
+    /// Use `SQLx` with the service database URL.
     #[default]
     Sqlx,
     /// Use an embedded local Turso database.
@@ -326,6 +326,7 @@ fn resolve_turso_encryption(engine: &TursoLocalConfig) -> Result<Option<turso::E
 }
 
 #[cfg(not(feature = "turso-local"))]
+#[allow(clippy::unused_async)] // Matches the async signature when `turso-local` is enabled.
 async fn prepare_turso_local(_engine: &TursoLocalConfig) -> Result<()> {
     Err(Error::new(
         ErrorKind::Unsupported,
@@ -335,6 +336,7 @@ async fn prepare_turso_local(_engine: &TursoLocalConfig) -> Result<()> {
 
 /// Open a local Turso database with its configured encryption, when enabled.
 #[cfg(not(feature = "turso-local"))]
+#[allow(clippy::unused_async)] // Matches the async signature when `turso-local` is enabled.
 pub async fn open_turso_local_database(_engine: &TursoLocalConfig) -> Result<()> {
     Err(Error::new(
         ErrorKind::Unsupported,

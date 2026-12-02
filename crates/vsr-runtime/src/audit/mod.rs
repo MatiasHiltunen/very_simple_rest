@@ -126,12 +126,14 @@ impl AuditEvent {
     }
 
     /// Attach an actor user ID.
+    #[must_use]
     pub fn with_actor(mut self, actor_id: impl Into<String>) -> Self {
         self.actor_id = Some(actor_id.into());
         self
     }
 
     /// Attach the resource that was affected.
+    #[must_use]
     pub fn with_resource(
         mut self,
         resource_name: impl Into<String>,
@@ -143,12 +145,14 @@ impl AuditEvent {
     }
 
     /// Attach a request ID for correlation.
+    #[must_use]
     pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
         self.request_id = Some(request_id.into());
         self
     }
 
     /// Add a metadata field. Value must be JSON-serializable.
+    #[must_use]
     pub fn with_meta(
         mut self,
         key: impl Into<String>,

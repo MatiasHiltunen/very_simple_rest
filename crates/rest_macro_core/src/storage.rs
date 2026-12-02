@@ -36,13 +36,13 @@ use chrono::{DateTime, Utc};
 #[cfg(feature = "storage-local")]
 use futures_util::StreamExt;
 #[cfg(feature = "storage-local")]
-use object_store::{local::LocalFileSystem, path::Path as ObjectPath};
-#[cfg(feature = "storage-local")]
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "storage-local")]
 use sha2::{Digest, Sha256};
 #[cfg(feature = "storage-local")]
 use uuid::Uuid;
+#[cfg(feature = "storage-local")]
+use vsr_runtime::storage::{StorageKey, local::LocalFsStorage};
 
 #[cfg(feature = "storage-local")]
 use crate::{auth::UserContext, errors, runtime::RuntimeConfig};
@@ -72,19 +72,36 @@ pub(crate) struct StorageObjectInfo {
 
 #[cfg(feature = "storage-local")]
 #[derive(Debug)]
-pub struct StorageError(String);
+pub struct StorageError {
+    message: String,
+    not_found: bool,
+}
 
 #[cfg(feature = "storage-local")]
 impl StorageError {
     fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self {
+            message: message.into(),
+            not_found: false,
+        }
+    }
+
+    fn not_found(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            not_found: true,
+        }
+    }
+
+    fn is_not_found(&self) -> bool {
+        self.not_found
     }
 }
 
 #[cfg(feature = "storage-local")]
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -94,7 +111,10 @@ impl std::error::Error for StorageError {}
 #[cfg(feature = "storage-local")]
 impl From<std::io::Error> for StorageError {
     fn from(error: std::io::Error) -> Self {
-        Self::new(error.to_string())
+        Self {
+            not_found: error.kind() == ErrorKind::NotFound,
+            message: error.to_string(),
+        }
     }
 }
 
@@ -113,8 +133,7 @@ enum StorageBackendHandle {
 #[cfg(feature = "storage-local")]
 #[derive(Clone)]
 struct LocalStorageBackend {
-    root_dir: PathBuf,
-    store: Arc<LocalFileSystem>,
+    storage: LocalFsStorage,
 }
 
 // ── StorageRegistry impl ──────────────────────────────────────────────────────
@@ -127,26 +146,14 @@ impl StorageRegistry {
             let handle = match backend.kind {
                 StorageBackendKind::Local => {
                     let root_dir = PathBuf::from(&backend.resolved_root_dir);
-                    fs::create_dir_all(&root_dir).map_err(|error| {
-                        StorageError::new(format!(
-                            "failed to create storage backend `{}` root `{}`: {error}",
-                            backend.name,
-                            root_dir.display()
-                        ))
-                    })?;
-                    let root_dir = fs::canonicalize(root_dir)?;
-                    vsr_runtime::storage::transaction::LocalTransaction::lock(&root_dir)?;
-                    let store = LocalFileSystem::new_with_prefix(&root_dir).map_err(|error| {
+                    let storage = LocalFsStorage::new(&root_dir).map_err(|error| {
                         StorageError::new(format!(
                             "failed to initialize local storage backend `{}` at `{}`: {error}",
                             backend.name,
                             root_dir.display()
                         ))
                     })?;
-                    StorageBackendHandle::Local(LocalStorageBackend {
-                        root_dir,
-                        store: Arc::new(store),
-                    })
+                    StorageBackendHandle::Local(LocalStorageBackend { storage })
                 }
             };
 
@@ -168,7 +175,7 @@ impl StorageRegistry {
         object_key: &str,
         bytes: impl Into<Vec<u8>>,
     ) -> Result<(), StorageError> {
-        let location = parse_object_path(object_key)
+        let location = parse_storage_key(object_key)
             .map_err(|error| StorageError::new(format!("invalid storage object key: {error}")))?;
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -184,7 +191,7 @@ impl StorageRegistry {
         content_type: Option<String>,
         user_metadata: BTreeMap<String, String>,
     ) -> Result<StorageObjectInfo, StorageError> {
-        let location = parse_object_path(object_key)
+        let location = parse_storage_key(object_key)
             .map_err(|error| StorageError::new(format!("invalid storage object key: {error}")))?;
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -199,7 +206,7 @@ impl StorageRegistry {
         backend_name: &str,
         object_key: &str,
     ) -> Result<(Vec<u8>, StorageObjectInfo), StorageError> {
-        let location = parse_object_path(object_key)
+        let location = parse_storage_key(object_key)
             .map_err(|error| StorageError::new(format!("invalid storage object key: {error}")))?;
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -212,7 +219,7 @@ impl StorageRegistry {
         backend_name: &str,
         object_key: &str,
     ) -> Result<StorageObjectInfo, StorageError> {
-        let location = parse_object_path(object_key)
+        let location = parse_storage_key(object_key)
             .map_err(|error| StorageError::new(format!("invalid storage object key: {error}")))?;
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -225,7 +232,7 @@ impl StorageRegistry {
         backend_name: &str,
         object_key: &str,
     ) -> Result<bool, StorageError> {
-        let location = parse_object_path(object_key)
+        let location = parse_storage_key(object_key)
             .map_err(|error| StorageError::new(format!("invalid storage object key: {error}")))?;
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -247,7 +254,7 @@ impl StorageRegistry {
     fn local_path_for(
         &self,
         backend_name: &str,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
     ) -> Result<PathBuf, StorageError> {
         let backend = self.backends.get(backend_name).ok_or_else(|| {
             StorageError::new(format!("unknown storage backend `{backend_name}`"))
@@ -255,10 +262,10 @@ impl StorageRegistry {
         match backend {
             StorageBackendHandle::Local(backend) => {
                 let tx = backend.transaction()?;
-                let path = backend.store.path_to_filesystem(object_path).map_err(|error| {
+                let path = backend.object_path(object_key).map_err(|error| {
                     StorageError::new(format!(
                         "failed to resolve object path `{}` for backend `{backend_name}`: {error}",
-                        object_path
+                        object_key.as_str()
                     ))
                 })?;
                 tx.validate(&path, false)?;
@@ -269,7 +276,7 @@ impl StorageRegistry {
 
     pub fn local_root_dir(&self, backend_name: &str) -> Option<&Path> {
         match self.backends.get(backend_name) {
-            Some(StorageBackendHandle::Local(backend)) => Some(backend.root_dir.as_path()),
+            Some(StorageBackendHandle::Local(backend)) => Some(backend.storage.root()),
             None => None,
         }
     }
@@ -281,48 +288,48 @@ impl StorageRegistry {
 impl StorageBackendHandle {
     async fn put_bytes(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
         bytes: Vec<u8>,
     ) -> Result<(), StorageError> {
         match self {
             StorageBackendHandle::Local(backend) => backend
-                .put_bytes_with_metadata(object_path, bytes, None, BTreeMap::new())
+                .put_bytes_with_metadata(object_key, bytes, None, BTreeMap::new())
                 .map(|_| ()),
         }
     }
 
     async fn put_bytes_with_metadata(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
         bytes: Vec<u8>,
         content_type: Option<String>,
         user_metadata: BTreeMap<String, String>,
     ) -> Result<StorageObjectInfo, StorageError> {
         match self {
             StorageBackendHandle::Local(backend) => {
-                backend.put_bytes_with_metadata(object_path, bytes, content_type, user_metadata)
+                backend.put_bytes_with_metadata(object_key, bytes, content_type, user_metadata)
             }
         }
     }
 
     fn read_object(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
     ) -> Result<(Vec<u8>, StorageObjectInfo), StorageError> {
         match self {
-            StorageBackendHandle::Local(backend) => backend.read_object(object_path),
+            StorageBackendHandle::Local(backend) => backend.read_object(object_key),
         }
     }
 
-    fn object_info(&self, object_path: &ObjectPath) -> Result<StorageObjectInfo, StorageError> {
+    fn object_info(&self, object_key: &StorageKey) -> Result<StorageObjectInfo, StorageError> {
         match self {
-            StorageBackendHandle::Local(backend) => backend.object_info(object_path),
+            StorageBackendHandle::Local(backend) => backend.object_info(object_key),
         }
     }
 
-    fn delete_object(&self, object_path: &ObjectPath) -> Result<bool, StorageError> {
+    fn delete_object(&self, object_key: &StorageKey) -> Result<bool, StorageError> {
         match self {
-            StorageBackendHandle::Local(backend) => backend.delete_object(object_path),
+            StorageBackendHandle::Local(backend) => backend.delete_object(object_key),
         }
     }
 
@@ -341,24 +348,31 @@ impl LocalStorageBackend {
         &self,
     ) -> Result<vsr_runtime::storage::transaction::LocalTransaction, StorageError> {
         Ok(vsr_runtime::storage::transaction::LocalTransaction::lock(
-            &self.root_dir,
+            self.storage.root(),
         )?)
+    }
+
+    fn object_path(&self, object_key: &StorageKey) -> Result<PathBuf, StorageError> {
+        self.storage
+            .object_path(object_key)
+            .map_err(|error| StorageError::new(format!("failed to resolve local object path: {error}")))
+    }
+
+    fn metadata_path(&self, object_key: &StorageKey) -> Result<PathBuf, StorageError> {
+        self.storage
+            .metadata_path(object_key)
+            .map_err(|error| StorageError::new(format!("failed to resolve local metadata path: {error}")))
     }
 
     fn put_bytes_with_metadata(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
         bytes: Vec<u8>,
         content_type: Option<String>,
         user_metadata: BTreeMap<String, String>,
     ) -> Result<StorageObjectInfo, StorageError> {
         let tx = self.transaction()?;
-        let filesystem_path = self
-            .store
-            .path_to_filesystem(object_path)
-            .map_err(|error| {
-                StorageError::new(format!("failed to resolve local object path: {error}"))
-            })?;
+        let filesystem_path = self.object_path(object_key)?;
         let info = StorageObjectInfo {
             content_type,
             user_metadata,
@@ -376,7 +390,7 @@ impl LocalStorageBackend {
             serde_json::to_vec(&metadata).map_err(|e| StorageError::new(e.to_string()))?;
         tx.put(
             &filesystem_path,
-            &self.metadata_path(object_path)?,
+            &self.metadata_path(object_key)?,
             &bytes,
             &payload,
         )?;
@@ -385,54 +399,51 @@ impl LocalStorageBackend {
 
     fn read_object(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
     ) -> Result<(Vec<u8>, StorageObjectInfo), StorageError> {
         let tx = self.transaction()?;
-        let filesystem_path = self
-            .store
-            .path_to_filesystem(object_path)
-            .map_err(|error| {
-                StorageError::new(format!("failed to resolve local object path: {error}"))
-            })?;
+        let filesystem_path = self.object_path(object_key)?;
         tx.validate(&filesystem_path, false)?;
-        tx.validate(&self.metadata_path(object_path)?, false)?;
+        tx.validate(&self.metadata_path(object_key)?, false)?;
         let bytes = fs::read(&filesystem_path).map_err(|error| {
-            StorageError::new(format!(
+            let message = format!(
                 "failed to read local storage object `{}`: {error}",
                 filesystem_path.display()
-            ))
+            );
+            if error.kind() == ErrorKind::NotFound {
+                StorageError::not_found(message)
+            } else {
+                StorageError::new(message)
+            }
         })?;
-        Ok((bytes, self.object_info_unlocked(object_path)?))
+        Ok((bytes, self.object_info_unlocked(object_key)?))
     }
 
-    fn object_info(&self, object_path: &ObjectPath) -> Result<StorageObjectInfo, StorageError> {
+    fn object_info(&self, object_key: &StorageKey) -> Result<StorageObjectInfo, StorageError> {
         let tx = self.transaction()?;
-        let path = self
-            .store
-            .path_to_filesystem(object_path)
-            .map_err(|e| StorageError::new(e.to_string()))?;
+        let path = self.object_path(object_key)?;
         tx.validate(&path, false)?;
-        tx.validate(&self.metadata_path(object_path)?, false)?;
-        self.object_info_unlocked(object_path)
+        tx.validate(&self.metadata_path(object_key)?, false)?;
+        self.object_info_unlocked(object_key)
     }
 
     fn object_info_unlocked(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
     ) -> Result<StorageObjectInfo, StorageError> {
-        let filesystem_path = self
-            .store
-            .path_to_filesystem(object_path)
-            .map_err(|error| {
-                StorageError::new(format!("failed to resolve local object path: {error}"))
-            })?;
+        let filesystem_path = self.object_path(object_key)?;
         let metadata = fs::metadata(&filesystem_path).map_err(|error| {
-            StorageError::new(format!(
+            let message = format!(
                 "failed to stat local storage object `{}`: {error}",
                 filesystem_path.display()
-            ))
+            );
+            if error.kind() == ErrorKind::NotFound {
+                StorageError::not_found(message)
+            } else {
+                StorageError::new(message)
+            }
         })?;
-        let stored = self.read_metadata(object_path)?;
+        let stored = self.read_metadata(object_key)?;
         let last_modified: DateTime<Utc> = metadata
             .modified()
             .map(DateTime::<Utc>::from)
@@ -446,17 +457,12 @@ impl LocalStorageBackend {
         })
     }
 
-    fn delete_object(&self, object_path: &ObjectPath) -> Result<bool, StorageError> {
+    fn delete_object(&self, object_key: &StorageKey) -> Result<bool, StorageError> {
         let tx = self.transaction()?;
-        let filesystem_path = self
-            .store
-            .path_to_filesystem(object_path)
-            .map_err(|error| {
-                StorageError::new(format!("failed to resolve local object path: {error}"))
-            })?;
+        let filesystem_path = self.object_path(object_key)?;
         tx.validate(&filesystem_path, false)?;
         let deleted = filesystem_path.exists();
-        let metadata_path = self.metadata_path(object_path)?;
+        let metadata_path = self.metadata_path(object_key)?;
         tx.delete(&filesystem_path, &metadata_path)?;
         Ok(deleted)
     }
@@ -466,7 +472,7 @@ impl LocalStorageBackend {
         let mut objects = Vec::new();
         self.walk_objects(
             &tx,
-            self.root_dir.as_path(),
+            self.storage.root(),
             PathBuf::new(),
             prefix.trim_matches('/'),
             &mut objects,
@@ -527,11 +533,11 @@ impl LocalStorageBackend {
             if !prefix.is_empty() && !key.starts_with(prefix) {
                 continue;
             }
-            let object_path = parse_object_path(&key).map_err(|error| {
+            let object_key = parse_storage_key(&key).map_err(|error| {
                 StorageError::new(format!("invalid local storage key `{key}`: {error}"))
             })?;
-            tx.validate(&self.metadata_path(&object_path)?, false)?;
-            objects.push((key, self.object_info_unlocked(&object_path)?));
+            tx.validate(&self.metadata_path(&object_key)?, false)?;
+            objects.push((key, self.object_info_unlocked(&object_key)?));
         }
 
         Ok(())
@@ -539,22 +545,15 @@ impl LocalStorageBackend {
 
     fn read_metadata(
         &self,
-        object_path: &ObjectPath,
+        object_key: &StorageKey,
     ) -> Result<StoredObjectMetadata, StorageError> {
-        let metadata_path = self.metadata_path(object_path)?;
+        let metadata_path = self.metadata_path(object_key)?;
         match fs::read(&metadata_path) {
             Ok(bytes) => serde_json::from_slice::<StoredObjectMetadata>(&bytes).map_err(|error| {
                 StorageError::new(format!("failed to parse object metadata: {error}"))
             }),
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                let filesystem_path =
-                    self.store
-                        .path_to_filesystem(object_path)
-                        .map_err(|path_error| {
-                            StorageError::new(format!(
-                                "failed to resolve local object path: {path_error}"
-                            ))
-                        })?;
+                let filesystem_path = self.object_path(object_key)?;
                 let bytes = fs::read(&filesystem_path).map_err(|read_error| {
                     StorageError::new(format!(
                         "failed to read local storage object `{}`: {read_error}",
@@ -579,27 +578,6 @@ impl LocalStorageBackend {
                 metadata_path.display()
             ))),
         }
-    }
-
-    fn metadata_path(&self, object_path: &ObjectPath) -> Result<PathBuf, StorageError> {
-        let object_key = object_path.to_string();
-        let mut metadata_path = self.root_dir.join(".vsr-meta");
-        for segment in object_key.split('/') {
-            if !segment.is_empty() {
-                metadata_path.push(segment);
-            }
-        }
-
-        let file_name = metadata_path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| {
-                StorageError::new(format!(
-                    "failed to resolve local metadata path for object `{object_key}`"
-                ))
-            })?;
-        metadata_path.set_file_name(format!("{file_name}.json"));
-        Ok(metadata_path)
     }
 }
 
@@ -1080,7 +1058,7 @@ async fn handle_s3_get_object(
     let object_key = s3_object_key(bucket, tail.as_str())?;
     let (bytes, info) = match storage.read_object(bucket.backend.as_str(), object_key.as_str()) {
         Ok(object) => object,
-        Err(error) if error.to_string().contains("No such file") => {
+        Err(error) if error.is_not_found() => {
             return Ok(HttpResponse::NotFound().finish());
         }
         Err(error) => return Err(actix_web::error::ErrorInternalServerError(error)),
@@ -1103,7 +1081,7 @@ async fn handle_s3_head_object(
     let object_key = s3_object_key(bucket, tail.as_str())?;
     let info = match storage.object_info(bucket.backend.as_str(), object_key.as_str()) {
         Ok(info) => info,
-        Err(error) if error.to_string().contains("No such file") => {
+        Err(error) if error.is_not_found() => {
             return Ok(HttpResponse::NotFound().finish());
         }
         Err(error) => return Err(actix_web::error::ErrorInternalServerError(error)),
@@ -1253,24 +1231,24 @@ fn sanitize_requested_path(value: &str) -> actix_web::Result<PathBuf> {
 }
 
 #[cfg(feature = "storage-local")]
-fn resolve_object_path(prefix: &str, relative_path: &Path) -> actix_web::Result<ObjectPath> {
+fn resolve_object_path(prefix: &str, relative_path: &Path) -> actix_web::Result<StorageKey> {
     let mut segments = Vec::new();
     if !prefix.is_empty() {
         segments.extend(prefix.split('/').filter(|segment| !segment.is_empty()));
     }
     segments.extend(relative_path.iter().filter_map(|segment| segment.to_str()));
     let joined = segments.join("/");
-    parse_object_path(&joined)
+    parse_storage_key(&joined)
         .map_err(|error| actix_web::error::ErrorNotFound(format!("invalid storage path: {error}")))
 }
 
 #[cfg(feature = "storage-local")]
-fn parse_object_path(value: &str) -> Result<ObjectPath, StorageError> {
-    vsr_runtime::storage::StorageKey::new(value).map_err(|e| StorageError::new(e.to_string()))?;
-    if value.is_empty() {
+fn parse_storage_key(value: &str) -> Result<StorageKey, StorageError> {
+    let key = StorageKey::new(value).map_err(|e| StorageError::new(e.to_string()))?;
+    if key.is_empty() {
         return Err(StorageError::new("empty object key"));
     }
-    ObjectPath::parse(value).map_err(|e| StorageError::new(e.to_string()))
+    Ok(key)
 }
 
 #[cfg(feature = "storage-local")]

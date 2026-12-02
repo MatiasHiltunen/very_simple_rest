@@ -34,7 +34,6 @@ impl fmt::Display for ErrorCode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Span {
     /// Path to the source file, relative to the workspace root.
-    /// Path to the source file, relative to the workspace root.
     pub file: String,
     /// 1-based line number.
     pub line: u32,
@@ -56,6 +55,7 @@ impl Span {
     }
 
     /// Attach a raw source snippet to the span for display in diagnostics.
+    #[must_use]
     pub fn with_snippet(mut self, snippet: impl Into<String>) -> Self {
         self.snippet = snippet.into();
         self
@@ -141,12 +141,14 @@ impl Diagnostic {
     }
 
     /// Attach a source span to the diagnostic.
+    #[must_use]
     pub fn with_span(mut self, span: Span) -> Self {
         self.span = Some(span);
         self
     }
 
     /// Attach a suggested fix message.
+    #[must_use]
     pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
         self.suggested_fix = Some(fix.into());
         self

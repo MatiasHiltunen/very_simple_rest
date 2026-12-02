@@ -251,6 +251,11 @@ pub fn encode_cursor(payload: &CursorPayload) -> Result<String, ListPlanError> {
 }
 
 /// Build the count and select queries for a native collection request.
+#[allow(
+    clippy::implicit_hasher,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
 pub fn build_list_plan(
     resource: &RuntimeResource,
     resources: &[Arc<RuntimeResource>],
@@ -365,7 +370,7 @@ pub fn build_list_plan(
     if let Some(scope) = scope {
         match scope {
             ListScope::ParentField { field_name, value } => {
-                conditions.push(format!("{field_name} = {}", BIND_MARKER));
+                conditions.push(format!("{field_name} = {BIND_MARKER}"));
                 filter_binds.push(BoundValue::Integer(*value));
             }
             ListScope::ManyToMany {
@@ -384,20 +389,11 @@ pub fn build_list_plan(
         }
     }
 
-    if resource.policies.has_read_filters()
+    if let Some(read_policy) = resource.policies.read.as_ref()
         && !(resource.policies.admin_bypass && is_admin)
         && !skip_static_read_policy
     {
-        match build_row_policy_plan(
-            resource,
-            resources,
-            resource
-                .policies
-                .read
-                .as_ref()
-                .expect("read filters checked"),
-            principal,
-        )
+        match build_row_policy_plan(resource, resources, read_policy, principal)
         .map_err(|error| ListPlanError::internal_error(error.to_string()))?
         {
             PlanOutcome::Resolved(plan) => {
@@ -579,7 +575,7 @@ pub fn build_list_plan(
         let placeholder_index = select_binds.len() + 1;
         select_sql.push_str(" LIMIT ");
         select_sql.push_str(placeholder(resource.db, placeholder_index).as_str());
-        select_binds.push(BoundValue::Integer(query_limit as i64));
+        select_binds.push(BoundValue::Integer(i64::from(query_limit)));
     }
     if let Some(offset) = offset {
         if effective_limit.is_none() {
@@ -591,7 +587,7 @@ pub fn build_list_plan(
         let placeholder_index = select_binds.len() + 1;
         select_sql.push_str(" OFFSET ");
         select_sql.push_str(placeholder(resource.db, placeholder_index).as_str());
-        select_binds.push(BoundValue::Integer(offset as i64));
+        select_binds.push(BoundValue::Integer(i64::from(offset)));
     }
 
     Ok(ListQueryPlan {
@@ -652,6 +648,7 @@ fn id_for_item(resource: &RuntimeResource, item: &Value) -> Result<i64, ListPlan
 }
 
 /// Build pagination metadata and the continuation cursor for a selected page.
+#[allow(clippy::needless_pass_by_value)]
 pub fn finalize_list_response(
     resource: &RuntimeResource,
     plan: ListQueryPlan,
@@ -667,11 +664,14 @@ pub fn finalize_list_response(
             items.pop();
         }
     } else if plan.limit.is_some() && plan.limit != Some(0) {
-        has_more = (plan.offset as i64) + (items.len() as i64) < total;
+        let page_len = i64::try_from(items.len()).unwrap_or(i64::MAX);
+        has_more = i64::from(plan.offset).saturating_add(page_len) < total;
     }
 
     let next_offset = if !plan.cursor_mode && has_more {
-        Some(plan.offset + items.len() as u32)
+        u32::try_from(items.len())
+            .ok()
+            .and_then(|len| plan.offset.checked_add(len))
     } else {
         None
     };

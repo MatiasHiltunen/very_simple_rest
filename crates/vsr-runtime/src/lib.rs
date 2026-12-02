@@ -24,7 +24,7 @@
 //! | [`security`] | Framework-neutral request and browser security settings |
 //! | [`config_secret`] | Serializable secret references for service configuration |
 //! | [`database`] | Database configuration and engine startup |
-//! | `db` | Feature-gated SQLx and local Turso pools and queries |
+//! | `db` | Feature-gated `SQLx` and local Turso pools and queries |
 //! | [`typed_read`] | Driver-independent typed item and collection execution |
 //! | [`statement`] | Driver-independent write binding, execution, and results |
 //! | [`static_config`] | Framework-neutral static mount settings |

@@ -1,4 +1,4 @@
-//! Feature-gated SQLx and local Turso pools, transactions, and bound queries.
+//! Feature-gated `SQLx` and local Turso pools, transactions, and bound queries.
 //!
 //! Driver types remain in this adapter; policy and CRUD traits are compiler-free.
 
@@ -49,9 +49,9 @@ type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Database connection pool shared by native and generated services.
 #[derive(Clone)]
 pub enum DbPool {
-    /// SQLx pool with its resolved backend.
+    /// `SQLx` pool with its resolved backend.
     Sqlx {
-        /// Underlying SQLx pool.
+        /// Underlying `SQLx` pool.
         pool: AnyPool,
         /// Dialect selected when the pool was opened.
         backend: SqlxBackend,
@@ -111,9 +111,10 @@ const DEFAULT_TURSO_LOCAL_MAX_CONNECTIONS: usize = 16;
 
 #[cfg(feature = "turso-local")]
 fn default_turso_local_max_connections() -> usize {
-    let suggested = std::thread::available_parallelism()
-        .map(|parallelism| parallelism.get().saturating_mul(2))
-        .unwrap_or(DEFAULT_TURSO_LOCAL_MAX_CONNECTIONS);
+    let suggested = std::thread::available_parallelism().map_or(
+        DEFAULT_TURSO_LOCAL_MAX_CONNECTIONS,
+        |parallelism| parallelism.get().saturating_mul(2),
+    );
     suggested.clamp(4, DEFAULT_TURSO_LOCAL_MAX_CONNECTIONS)
 }
 
@@ -148,7 +149,7 @@ macro_rules! impl_integer_value {
         $(
             impl IntoDbValue for $ty {
                 fn into_db_value(self) -> Result<DbValue, sqlx::Error> {
-                    Ok(DbValue::Integer(self as i64))
+                    Ok(DbValue::Integer(i64::from(self)))
                 }
             }
         )*
@@ -176,7 +177,7 @@ impl IntoDbValue for bool {
 impl IntoDbValue for f32 {
     /// Convert this value or return a bind validation error.
     fn into_db_value(self) -> Result<DbValue, sqlx::Error> {
-        Ok(DbValue::Double(self as f64))
+        Ok(DbValue::Double(f64::from(self)))
     }
 }
 
@@ -319,9 +320,9 @@ pub async fn connect_with_config(
 }
 
 impl DbPool {
-    /// Borrow the underlying SQLx pool; local Turso pools return `None`.
+    /// Borrow the underlying `SQLx` pool; local Turso pools return `None`.
     ///
-    /// Facades can inspect and close SQLx connections without matching variants
+    /// Facades can inspect and close `SQLx` connections without matching variants
     /// gated by features selected in another crate.
     pub fn sqlx_pool(&self) -> Option<&AnyPool> {
         match self {
@@ -599,6 +600,7 @@ impl<'q> Query<'q> {
     }
 
     /// Append a value, deferring conversion errors until execution.
+    #[must_use]
     pub fn bind<T>(mut self, value: T) -> Self
     where
         T: IntoDbValue,
@@ -628,7 +630,7 @@ impl<'q> Query<'q> {
         self.into_bound()?.fetch_optional(executor).await
     }
 
-    /// Fetch the first result or return SQLx `RowNotFound`.
+    /// Fetch the first result or return `SQLx` `RowNotFound`.
     pub async fn fetch_one<E>(self, executor: &E) -> Result<AnyRow, sqlx::Error>
     where
         E: DbExecutor + ?Sized,
@@ -685,14 +687,15 @@ macro_rules! impl_statement_executor {
 impl_statement_executor!(DbPool);
 impl_statement_executor!(DbTransaction);
 
-/// Statement whose rows are decoded through SQLx `FromRow`.
+/// Statement whose rows are decoded through `SQLx` `FromRow`.
 pub struct QueryAs<'q, T> {
     inner: Query<'q>,
     _marker: std::marker::PhantomData<T>,
 }
 
-impl<'q, T> QueryAs<'q, T> {
+impl<T> QueryAs<'_, T> {
     /// Append a value, deferring conversion errors until execution.
+    #[must_use]
     pub fn bind<U>(mut self, value: U) -> Self
     where
         U: IntoDbValue,
@@ -713,7 +716,7 @@ impl<'q, T> QueryAs<'q, T> {
         }
     }
 
-    /// Fetch the first result or return SQLx `RowNotFound`.
+    /// Fetch the first result or return `SQLx` `RowNotFound`.
     pub async fn fetch_one<E>(self, executor: &E) -> Result<T, sqlx::Error>
     where
         E: DbExecutor + ?Sized,
@@ -740,8 +743,9 @@ pub struct QueryScalar<'q, T> {
     _marker: std::marker::PhantomData<T>,
 }
 
-impl<'q, T> QueryScalar<'q, T> {
+impl<T> QueryScalar<'_, T> {
     /// Append a value, deferring conversion errors until execution.
+    #[must_use]
     pub fn bind<U>(mut self, value: U) -> Self
     where
         U: IntoDbValue,
@@ -762,7 +766,7 @@ impl<'q, T> QueryScalar<'q, T> {
         }
     }
 
-    /// Fetch the first result or return SQLx `RowNotFound`.
+    /// Fetch the first result or return `SQLx` `RowNotFound`.
     pub async fn fetch_one<E>(self, executor: &E) -> Result<T, sqlx::Error>
     where
         E: DbExecutor + ?Sized,
@@ -789,7 +793,7 @@ pub struct BoundQuery<'q> {
     binds: Vec<DbValue>,
 }
 
-impl<'q> BoundQuery<'q> {
+impl BoundQuery<'_> {
     async fn execute<E>(self, executor: &E) -> Result<DbQueryResult, sqlx::Error>
     where
         E: DbExecutor + ?Sized,
@@ -1011,16 +1015,16 @@ fn rewrite_sql_placeholders(sql: &str, backend: SqlxBackend) -> String {
         match ch {
             '\'' if !in_double_quote => {
                 rewritten.push(ch);
-                if in_single_quote && chars.peek() == Some(&'\'') {
-                    rewritten.push(chars.next().expect("peeked quote should exist"));
+                if in_single_quote && chars.next_if_eq(&'\'').is_some() {
+                    rewritten.push('\'');
                 } else {
                     in_single_quote = !in_single_quote;
                 }
             }
             '"' if !in_single_quote => {
                 rewritten.push(ch);
-                if in_double_quote && chars.peek() == Some(&'"') {
-                    rewritten.push(chars.next().expect("peeked quote should exist"));
+                if in_double_quote && chars.next_if_eq(&'"').is_some() {
+                    rewritten.push('"');
                 } else {
                     in_double_quote = !in_double_quote;
                 }
@@ -1037,11 +1041,11 @@ fn rewrite_sql_placeholders(sql: &str, backend: SqlxBackend) -> String {
     rewritten
 }
 
-fn apply_sqlx_binds<'q>(
-    mut query: sqlx::query::Query<'q, Any, sqlx::any::AnyArguments>,
+fn apply_sqlx_binds(
+    mut query: sqlx::query::Query<'_, Any, sqlx::any::AnyArguments>,
     backend: SqlxBackend,
     binds: Vec<DbValue>,
-) -> sqlx::query::Query<'q, Any, sqlx::any::AnyArguments> {
+) -> sqlx::query::Query<'_, Any, sqlx::any::AnyArguments> {
     for bind in binds {
         query = match normalize_sqlx_bind_value(bind, backend) {
             DbValue::Null => query.bind::<Option<String>>(None),
@@ -1151,14 +1155,14 @@ impl TursoLocalPoolState {
     fn take_idle_connection(&self) -> Option<turso::Connection> {
         self.idle_connections
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop()
     }
 
     fn recycle_connection(&self, connection: turso::Connection) {
         self.idle_connections
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(connection);
         self.waiters.notify_one();
     }
@@ -1209,6 +1213,7 @@ impl TursoConnectionLease {
         }
     }
 
+    #[allow(clippy::expect_used)] // Option is only taken in Drop; live leases always hold a connection.
     fn connection(&self) -> &turso::Connection {
         self.connection
             .as_ref()
@@ -1279,7 +1284,7 @@ async fn fetch_all_turso_connection(
     let mut out = Vec::new();
 
     while let Some(row) = rows.next().await.map_err(map_turso_error)? {
-        out.push(any_row_from_turso_row(&columns, row, column_names.clone()));
+        out.push(any_row_from_turso_row(&columns, &row, column_names.clone()));
     }
 
     Ok(out)
@@ -1300,7 +1305,7 @@ fn db_value_to_turso_value(value: DbValue) -> turso::Value {
 #[cfg(feature = "turso-local")]
 fn any_row_from_turso_row(
     columns: &[turso::Column],
-    row: turso::Row,
+    row: &turso::Row,
     column_names: Arc<HashMap<UStr, usize>>,
 ) -> AnyRow {
     let mut any_columns = Vec::with_capacity(columns.len());
@@ -1317,9 +1322,7 @@ fn any_row_from_turso_row(
                 kind: type_info_kind_for_value_kind(&value_kind),
             },
         });
-        values.push(AnyValue {
-            kind: value_kind.to_owned(),
-        });
+        values.push(AnyValue { kind: value_kind });
     }
 
     AnyRow {
@@ -1448,7 +1451,6 @@ impl SqlxDatabaseError for TursoDatabaseError {
             SqlxErrorKind::ForeignKeyViolation => SqlxErrorKind::ForeignKeyViolation,
             SqlxErrorKind::NotNullViolation => SqlxErrorKind::NotNullViolation,
             SqlxErrorKind::CheckViolation => SqlxErrorKind::CheckViolation,
-            SqlxErrorKind::Other => SqlxErrorKind::Other,
             _ => SqlxErrorKind::Other,
         }
     }
@@ -1483,26 +1485,20 @@ fn map_turso_error(error: turso::Error) -> sqlx::Error {
     match error {
         turso::Error::ToSqlConversionFailure(error) => sqlx::Error::Encode(error),
         turso::Error::QueryReturnedNoRows => sqlx::Error::RowNotFound,
-        turso::Error::ConversionFailure(message) => sqlx::Error::Protocol(message),
-        turso::Error::Busy(message) => sqlx::Error::database(
-            TursoDatabaseError::new(message, SqlxErrorKind::Other).transient(),
-        ),
-        turso::Error::BusySnapshot(message) => sqlx::Error::database(
-            TursoDatabaseError::new(message, SqlxErrorKind::Other).transient(),
-        ),
-        turso::Error::Interrupt(message) => {
-            sqlx::Error::database(TursoDatabaseError::new(message, SqlxErrorKind::Other))
+        turso::Error::ConversionFailure(message) | turso::Error::Misuse(message) => {
+            sqlx::Error::Protocol(message)
         }
-        turso::Error::Error(message) => sqlx::Error::database(TursoDatabaseError::new(
-            message.clone(),
-            sqlite_error_kind_from_message(&message),
-        )),
-        turso::Error::Misuse(message) => sqlx::Error::Protocol(message),
-        turso::Error::Constraint(message) => sqlx::Error::database(TursoDatabaseError::new(
-            message.clone(),
-            sqlite_error_kind_from_message(&message),
-        )),
-        turso::Error::Readonly(message)
+        turso::Error::Busy(message) | turso::Error::BusySnapshot(message) => sqlx::Error::database(
+            TursoDatabaseError::new(message, SqlxErrorKind::Other).transient(),
+        ),
+        turso::Error::Error(message) | turso::Error::Constraint(message) => {
+            sqlx::Error::database(TursoDatabaseError::new(
+                message.clone(),
+                sqlite_error_kind_from_message(&message),
+            ))
+        }
+        turso::Error::Interrupt(message)
+        | turso::Error::Readonly(message)
         | turso::Error::DatabaseFull(message)
         | turso::Error::NotAdb(message)
         | turso::Error::Corrupt(message) => {

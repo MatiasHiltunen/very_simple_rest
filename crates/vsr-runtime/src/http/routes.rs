@@ -64,10 +64,7 @@ impl RouteTable {
         } else {
             ResponseEnvelope::error(405, "Method not allowed")
         };
-        response
-            .headers
-            .append("allow", methods.join(", "))
-            .expect("validated methods");
+        let _ = response.headers.append("allow", methods.join(", "));
         response
     }
 }
@@ -165,7 +162,7 @@ fn decode_capture(value: &str) -> Result<String, ()> {
     }
     percent_encoding::percent_decode_str(value)
         .decode_utf8()
-        .map(|s| s.into_owned())
+        .map(std::borrow::Cow::into_owned)
         .map_err(|_| ())
 }
 

@@ -178,7 +178,7 @@ pub struct AuthUiPageSettings {
     pub title: String,
 }
 
-/// SameSite policy for the session cookie.
+/// `SameSite` policy for the session cookie.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionCookieSameSite {
@@ -209,7 +209,7 @@ pub struct SessionCookieSettings {
     /// Whether cookies require HTTPS.
     #[serde(default = "default_session_cookie_secure")]
     pub secure: bool,
-    /// SameSite cookie policy.
+    /// `SameSite` cookie policy.
     #[serde(default)]
     pub same_site: SessionCookieSameSite,
 }
@@ -259,6 +259,7 @@ const fn default_password_reset_token_ttl_seconds() -> i64 {
     60 * 60
 }
 
+#[allow(clippy::unnecessary_wraps)] // Required by serde `default = ...` on `Option<SecretRef>`.
 fn default_jwt_secret_ref() -> Option<SecretRef> {
     Some(SecretRef::env_or_file("JWT_SECRET"))
 }

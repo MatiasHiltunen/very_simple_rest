@@ -21,7 +21,7 @@ turso-local = ["vsr-runtime/turso-local", "sqlite"]
 postgres = ["sqlx/postgres", "vsr-runtime/postgres"]
 mysql = ["sqlx/mysql", "sqlx/mysql-rsa", "vsr-runtime/mysql"]
 auth-email = ["dep:lettre", "dep:reqwest"]
-storage-local = ["dep:object_store", "vsr-runtime/storage-local"]
+storage-local = ["vsr-runtime/storage-local"]
 
 [dependencies]
 vsr-core.workspace = true
@@ -43,13 +43,11 @@ dotenvy.workspace = true
 rand.workspace = true
 log = { workspace = true }
 env_logger = { workspace = true }
-rpassword = "7.4"
 either = "1"
 futures-core = "0.3"
 futures-util = "0.3"
 tokio = { version = "1", features = ["sync"] }
 url = "2"
-object_store = { workspace = true, features = ["fs"], optional = true }
 eon = { workspace = true, optional = true }
 heck = { workspace = true, optional = true }
 proc-macro2 = { workspace = true, optional = true }

@@ -2,7 +2,7 @@
 //!
 //! All file and blob storage in VSR goes through [`ObjectStorage`]. The
 //! default implementation uses the local filesystem. S3-compatible object
-//! stores (AWS S3, MinIO, Cloudflare R2, etc.) are available behind the
+//! stores (AWS S3, `MinIO`, Cloudflare R2, etc.) are available behind the
 //! `storage-s3` feature via the `object_store` crate.
 //!
 //! # Key types

@@ -12,6 +12,7 @@ use crate::{
 };
 
 /// A resource lowered from a service definition for native request handling.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone)]
 pub struct RuntimeResource {
     /// Resource name used in diagnostics.
@@ -136,6 +137,7 @@ pub struct RuntimeCreateFieldRule {
 }
 
 /// Hybrid authorization behavior for a resource.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone)]
 pub struct RuntimeHybridResourceConfig {
     /// Scope name.

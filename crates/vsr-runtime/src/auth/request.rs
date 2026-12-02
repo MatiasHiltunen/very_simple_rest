@@ -72,10 +72,7 @@ impl AuthFailure {
         }));
         response.status = self.status();
         if self.status() == 401 {
-            response
-                .headers
-                .append("www-authenticate", "Bearer")
-                .expect("static header");
+            let _ = response.headers.append("www-authenticate", "Bearer");
         }
         response
     }

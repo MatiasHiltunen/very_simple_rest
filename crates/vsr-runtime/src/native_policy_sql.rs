@@ -309,6 +309,7 @@ fn build_row_exists_condition_plan(
 
 /// Compile the pre-insert policy against effective field values and related
 /// resources. The caller evaluates the returned predicate in its transaction.
+#[allow(clippy::implicit_hasher)]
 pub fn build_create_requirement_plan(
     current: &RuntimeResource,
     resources: &[Arc<RuntimeResource>],

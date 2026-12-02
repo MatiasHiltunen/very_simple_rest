@@ -70,7 +70,7 @@ impl fmt::Display for SecretRef {
 /// Implementors live behind feature flags:
 /// - `EnvSecretProvider` — reads from environment variables (always available).
 /// - `InfisicalProvider` — Infisical API (behind `secrets-infisical`).
-/// - `VaultProvider` — HashiCorp Vault (behind `secrets-vault`).
+/// - `VaultProvider` — `HashiCorp` Vault (behind `secrets-vault`).
 /// - `AwsSecretsProvider` — AWS Secrets Manager (behind `secrets-aws`).
 ///
 /// Multiple providers can be composed with [`ChainedProvider`].
@@ -108,11 +108,13 @@ use std::future::Future;
 pub struct EnvSecretProvider;
 
 impl SecretProvider for EnvSecretProvider {
-    async fn resolve(&self, secret: &SecretRef) -> VsrResult<String> {
-        std::env::var(&secret.name).map_err(|_| crate::error::VsrError::Secret {
-            name: secret.name.clone(),
-            reason: "not found in environment".into(),
-        })
+    fn resolve(&self, secret: &SecretRef) -> impl Future<Output = VsrResult<String>> + Send {
+        std::future::ready(
+            std::env::var(&secret.name).map_err(|_| crate::error::VsrError::Secret {
+                name: secret.name.clone(),
+                reason: "not found in environment".into(),
+            }),
+        )
     }
 
     fn owns(&self, name: &str) -> bool {

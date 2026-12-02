@@ -108,8 +108,8 @@ impl HttpServer for AxumHttpServer {
         if middleware.compression {
             app = app.layer(CompressionLayer::new());
         }
-        if middleware.cors.is_some() {
-            app = app.layer(cors_layer(&middleware)?);
+        if let Some(cors) = &middleware.cors {
+            app = app.layer(cors_layer(cors)?);
         }
         app = app.layer(middleware::from_fn_with_state(
             Arc::new(middleware),
@@ -122,30 +122,27 @@ impl HttpServer for AxumHttpServer {
         let inner = axum_server::Handle::new();
         let (completed, completion) = tokio::sync::watch::channel(false);
         let guard = ReadinessGuard(readiness.clone(), completed);
-        let task = match tls {
-            Some(tls) => {
-                let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls));
-                let server = axum_server::from_tcp_rustls(listener, tls)
-                    .map_err(VsrError::Io)?
-                    .handle(inner.clone());
-                tokio::spawn(async move {
-                    let _guard = guard;
-                    server
-                        .serve(app.into_make_service_with_connect_info::<SocketAddr>())
-                        .await
-                })
-            }
-            None => {
-                let server = axum_server::from_tcp(listener)
-                    .map_err(VsrError::Io)?
-                    .handle(inner.clone());
-                tokio::spawn(async move {
-                    let _guard = guard;
-                    server
-                        .serve(app.into_make_service_with_connect_info::<SocketAddr>())
-                        .await
-                })
-            }
+        let task = if let Some(tls) = tls {
+            let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls));
+            let server = axum_server::from_tcp_rustls(listener, tls)
+                .map_err(VsrError::Io)?
+                .handle(inner.clone());
+            tokio::spawn(async move {
+                let _guard = guard;
+                server
+                    .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+                    .await
+            })
+        } else {
+            let server = axum_server::from_tcp(listener)
+                .map_err(VsrError::Io)?
+                .handle(inner.clone());
+            tokio::spawn(async move {
+                let _guard = guard;
+                server
+                    .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+                    .await
+            })
         };
         // Own the stop signal before awaiting startup so cancellation cannot
         // detach a bound server from its caller.
@@ -157,9 +154,12 @@ impl HttpServer for AxumHttpServer {
             shutdown_timeout: config.shutdown_timeout,
             completion,
         };
+        let Some(server_task) = handle.task.as_mut() else {
+            return Err(VsrError::Other("Axum server exited during startup".into()));
+        };
         let listening = tokio::select! {
             bound = handle.inner.listening() => bound.is_some(),
-            _ = handle.task.as_mut().expect("running server task") => false,
+            _ = server_task => false,
         };
         if !listening {
             return Err(VsrError::Other("Axum server exited during startup".into()));
@@ -172,11 +172,10 @@ impl HttpServer for AxumHttpServer {
         handle
             .inner
             .graceful_shutdown(Some(handle.shutdown_timeout));
-        handle
-            .task
-            .take()
-            .expect("running server task")
-            .await
+        let Some(task) = handle.task.take() else {
+            return Ok(());
+        };
+        task.await
             .map_err(|e| VsrError::Other(format!("server task failed: {e}").into()))?
             .map_err(VsrError::Io)
     }
@@ -198,17 +197,15 @@ async fn dispatch(State(state): State<AppState>, req: Request) -> Response {
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0);
-    let headers = parts
-        .extensions
-        .remove::<OriginalHeaders>()
-        .expect("transport header snapshot")
-        .0;
+    let Some(OriginalHeaders(headers)) = parts.extensions.remove::<OriginalHeaders>() else {
+        return envelope_to_response(ResponseEnvelope::error(500, "Missing request headers"));
+    };
     let body = match to_bytes(body, state.max_body_bytes).await {
         Ok(body) => body,
         Err(error) => {
             let too_large = error
                 .source()
-                .is_some_and(|source| source.is::<http_body_util::LengthLimitError>());
+                .is_some_and(<dyn std::error::Error + 'static>::is::<http_body_util::LengthLimitError>);
             return envelope_to_response(ResponseEnvelope::error(
                 if too_large { 413 } else { 400 },
                 "Invalid request body",
@@ -225,7 +222,7 @@ async fn dispatch(State(state): State<AppState>, req: Request) -> Response {
     );
     let response = match context {
         Ok(context) => transport::dispatch(&state.routes, &state.readiness, context).await,
-        Err(response) => response,
+        Err(response) => *response,
     };
     envelope_to_response(response)
 }
@@ -235,18 +232,26 @@ fn envelope_to_response(envelope: ResponseEnvelope) -> Response {
     let body = match envelope.body {
         ResponseBody::Empty => Body::empty(),
         ResponseBody::Bytes(bytes) => Body::from(bytes),
-        ResponseBody::Json(ref value) => {
-            Body::from(serde_json::to_vec(value).expect("JSON values serialize"))
-        }
+        ResponseBody::Json(ref value) => match serde_json::to_vec(value) {
+            Ok(bytes) => Body::from(bytes),
+            Err(_) => {
+                return envelope_to_response(ResponseEnvelope::error(
+                    500,
+                    "JSON serialization failed",
+                ));
+            }
+        },
     };
     let mut response = Response::new(body);
     *response.status_mut() =
         StatusCode::from_u16(envelope.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     for (name, value) in envelope.headers.iter() {
-        response.headers_mut().append(
-            HeaderName::from_bytes(name.as_bytes()).expect("validated name"),
-            HeaderValue::from_bytes(value).expect("validated value"),
-        );
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_bytes(value),
+        ) {
+            response.headers_mut().append(name, value);
+        }
     }
     if is_json && !response.headers().contains_key("content-type") {
         response
@@ -256,24 +261,36 @@ fn envelope_to_response(envelope: ResponseEnvelope) -> Response {
     response
 }
 
-fn cors_layer(config: &MiddlewareConfig) -> VsrResult<CorsLayer> {
-    let cors = config.cors.as_ref().expect("configured CORS");
+fn cors_layer(cors: &super::CorsConfig) -> VsrResult<CorsLayer> {
     let methods: Vec<Method> = cors
         .allowed_methods
         .iter()
-        .map(|m| m.to_string().parse().expect("validated method"))
-        .collect();
+        .map(|m| {
+            m.to_string()
+                .parse()
+                .map_err(|e| VsrError::Other(format!("invalid CORS method `{m}`: {e}").into()))
+        })
+        .collect::<VsrResult<_>>()?;
     let headers: Vec<HeaderName> = cors
         .allowed_headers
         .iter()
-        .map(|h| h.parse().expect("validated header"))
-        .collect();
+        .map(|h| {
+            h.parse()
+                .map_err(|e| VsrError::Other(format!("invalid CORS header `{h}`: {e}").into()))
+        })
+        .collect::<VsrResult<_>>()?;
     let origins = match &cors.allowed_origins {
-        Some(origins) => AllowOrigin::list(
-            origins
+        Some(origins) => {
+            let parsed: Vec<HeaderValue> = origins
                 .iter()
-                .map(|s| s.parse::<HeaderValue>().expect("validated origin")),
-        ),
+                .map(|s| {
+                    s.parse::<HeaderValue>().map_err(|e| {
+                        VsrError::Other(format!("invalid CORS origin `{s}`: {e}").into())
+                    })
+                })
+                .collect::<VsrResult<_>>()?;
+            AllowOrigin::list(parsed)
+        }
         None => AllowOrigin::mirror_request(),
     };
     Ok(CorsLayer::new()
@@ -307,11 +324,12 @@ async fn apply_policy(
         envelope_to_response(ResponseEnvelope::error(400, "CORS request denied"))
     };
     for (name, value) in header_values(&config) {
-        if !response.headers().contains_key(name) {
-            response.headers_mut().insert(
-                HeaderName::from_static(name),
-                value.parse().expect("validated security header"),
-            );
+        if !response.headers().contains_key(name)
+            && let Ok(parsed) = value.parse()
+        {
+            response
+                .headers_mut()
+                .insert(HeaderName::from_static(name), parsed);
         }
     }
     response
@@ -338,25 +356,25 @@ fn cors_request_permitted(config: &MiddlewareConfig, req: &Request) -> bool {
     {
         return false;
     }
-    if req.method() == Method::OPTIONS {
-        if let Some(method) = req.headers().get("access-control-request-method") {
-            let Ok(method) = method.to_str() else {
+    if req.method() == Method::OPTIONS
+        && let Some(method) = req.headers().get("access-control-request-method")
+    {
+        let Ok(method) = method.to_str() else {
+            return false;
+        };
+        if !cors.allowed_methods.iter().any(|m| m.to_string() == method) {
+            return false;
+        }
+        for field in req.headers().get_all("access-control-request-headers") {
+            let Ok(field) = field.to_str() else {
                 return false;
             };
-            if !cors.allowed_methods.iter().any(|m| m.to_string() == method) {
+            if !field.split(',').all(|name| {
+                cors.allowed_headers
+                    .iter()
+                    .any(|h| h.eq_ignore_ascii_case(name.trim()))
+            }) {
                 return false;
-            }
-            for field in req.headers().get_all("access-control-request-headers") {
-                let Ok(field) = field.to_str() else {
-                    return false;
-                };
-                if !field.split(',').all(|name| {
-                    cors.allowed_headers
-                        .iter()
-                        .any(|h| h.eq_ignore_ascii_case(name.trim()))
-                }) {
-                    return false;
-                }
             }
         }
     }

@@ -27,17 +27,17 @@ impl StructuredScalarKind {
     /// SQL storage type for this scalar on a database backend.
     pub fn sql_type(self, db: DbBackend) -> &'static str {
         match (self, db) {
-            (_, DbBackend::Sqlite | DbBackend::Postgres) => "TEXT",
+            (_, DbBackend::Sqlite | DbBackend::Postgres)
+            | (Self::Json | Self::JsonObject | Self::JsonArray, DbBackend::Mysql) => "TEXT",
             (Self::DateTime, DbBackend::Mysql) => "VARCHAR(64)",
             (Self::Date, DbBackend::Mysql) => "VARCHAR(10)",
             (Self::Time, DbBackend::Mysql) => "VARCHAR(15)",
             (Self::Uuid, DbBackend::Mysql) => "CHAR(36)",
             (Self::Decimal, DbBackend::Mysql) => "VARCHAR(80)",
-            (Self::Json | Self::JsonObject | Self::JsonArray, DbBackend::Mysql) => "TEXT",
         }
     }
 
-    /// OpenAPI format label, when a scalar has one.
+    /// `OpenAPI` format label, when a scalar has one.
     pub fn openapi_format(self) -> Option<&'static str> {
         match self {
             Self::DateTime => Some("date-time"),

@@ -90,6 +90,7 @@ fn register_mount(cfg: &mut web::ServiceConfig, mount: StaticMount, runtime: Run
     );
 }
 
+#[allow(clippy::unused_async)] // Required by Actix `web::Route::to` handler signature.
 async fn serve_static_request(
     req: HttpRequest,
     mount: StaticMount,
@@ -106,15 +107,15 @@ async fn serve_static_request(
     let relative_path = sanitize_requested_path(tail.as_deref().unwrap_or(""))?;
 
     if let Some(path) = resolve_existing_path(&canonical_base, &relative_path, mount.index_file) {
-        return named_file_response(&req, &path, mount.cache, &runtime).await;
+        return named_file_response(&req, &path, mount.cache, &runtime);
     }
 
-    if mount.mode == StaticMode::Spa && should_serve_spa_fallback(&req, mount.mount_path) {
-        let fallback = mount
-            .fallback_file
-            .expect("spa mounts require a fallback file");
+    if mount.mode == StaticMode::Spa
+        && should_serve_spa_fallback(&req, mount.mount_path)
+        && let Some(fallback) = mount.fallback_file
+    {
         let fallback_path = canonical_base.join(fallback);
-        return named_file_response(&req, &fallback_path, mount.cache, &runtime).await;
+        return named_file_response(&req, &fallback_path, mount.cache, &runtime);
     }
 
     Ok(HttpResponse::NotFound().finish())
@@ -222,7 +223,7 @@ fn resolve_existing_path(
     canonical.is_file().then_some(canonical)
 }
 
-async fn named_file_response(
+fn named_file_response(
     req: &HttpRequest,
     original_path: &Path,
     cache: StaticCacheProfile,
@@ -374,6 +375,7 @@ fn parse_accept_encoding(value: &str) -> ParsedAcceptEncoding {
     parsed
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn parse_quality(value: &str) -> Option<u16> {
     let quality = value.trim().parse::<f32>().ok()?;
     if !(0.0..=1.0).contains(&quality) {
@@ -459,8 +461,7 @@ fn path_belongs_to_mount(path: &str, mount_path: &str) -> bool {
     path == mount_path
         || path
             .strip_prefix(mount_path)
-            .map(|suffix| suffix.starts_with('/'))
-            .unwrap_or(false)
+            .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
 fn request_path_has_extension(path: &str) -> bool {

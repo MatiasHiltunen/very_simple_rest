@@ -38,7 +38,7 @@ pub struct NativeActixServerConfig {
     pub runtime: RuntimeConfig,
     /// Cross-origin and browser security settings.
     pub security: SecurityConfig,
-    /// Serialized OpenAPI document served at `/openapi.json`.
+    /// Serialized `OpenAPI` document served at `/openapi.json`.
     pub openapi_json: Arc<String>,
     /// HTML document served at `/docs`.
     pub docs_html: Arc<String>,

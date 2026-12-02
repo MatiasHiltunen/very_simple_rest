@@ -197,6 +197,7 @@ fn storage_relative_path<'a>(root: &Path, path: &'a Path) -> io::Result<&'a Path
         .map_err(|_| io::Error::other("storage path outside root"))
 }
 
+#[cfg_attr(not(unix), allow(clippy::unnecessary_wraps))]
 fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {

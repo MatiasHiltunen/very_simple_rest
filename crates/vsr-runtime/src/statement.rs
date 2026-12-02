@@ -103,6 +103,7 @@ impl<'a> Statement<'a> {
     }
 
     /// Append a value, preserving the first conversion failure.
+    #[must_use]
     pub fn bind<T: IntoStatementValue>(mut self, value: T) -> Self {
         if self.bind_error.is_none() {
             match value.into_statement_value() {

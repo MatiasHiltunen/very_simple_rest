@@ -372,14 +372,15 @@ pub(crate) async fn insert_admin_user(
     Ok(())
 }
 
-/// Check if an admin user exists, and create one automatically if not
+/// Check if an admin user exists, and create one from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if not.
 ///
 /// This function will:
-/// 1. Check if an admin user already exists
-/// 2. If not, prompt the user to enter admin credentials via stdin
+/// 1. Check if an admin user already exists.
+/// 2. If not, read `ADMIN_EMAIL` and `ADMIN_PASSWORD` from the environment and insert the admin.
+///    For interactive admin creation with hidden password entry, use `vsr create-admin`.
 ///
-/// Returns true if an admin exists (either previously or newly created),
-/// false only if there was an error creating the admin user.
+/// Returns `true` if an admin exists (either previously or newly created),
+/// `false` if credentials/claims are missing or admin creation failed.
 pub async fn ensure_admin_exists(pool: &DbPool) -> Result<bool, sqlx::Error> {
     ensure_admin_exists_with_settings_and_claim_prompt_mode(
         pool,
@@ -450,19 +451,21 @@ pub(crate) async fn ensure_admin_exists_with_settings_and_claim_prompt_mode(
 
     println!("[INFO] No admin user found. Creating an admin user...");
 
-    // Try to get admin credentials from environment variables first
-    let (email, password) = if let (Ok(email), Ok(password)) = (
+    // Read initial admin credentials from environment variables.
+    let (email, password) = match (
         std::env::var("ADMIN_EMAIL"),
         std::env::var("ADMIN_PASSWORD"),
     ) {
-        if !email.is_empty() && !password.is_empty() {
+        (Ok(email), Ok(password)) if !email.trim().is_empty() && !password.is_empty() => {
             println!("[INFO] Using environment variables for admin credentials");
-            (email, password)
-        } else {
-            prompt_admin_credentials()
+            (email.trim().to_owned(), password)
         }
-    } else {
-        prompt_admin_credentials()
+        _ => {
+            eprintln!(
+                "[ERROR] Missing ADMIN_EMAIL or ADMIN_PASSWORD. Set both environment variables to bootstrap an admin automatically, or run `vsr create-admin` interactively."
+            );
+            return Ok(false);
+        }
     };
 
     // Create the admin user
@@ -533,68 +536,4 @@ pub(crate) async fn ensure_admin_exists_with_settings_and_claim_prompt_mode(
             Ok(false)
         }
     }
-}
-
-/// Prompt for admin credentials via stdin
-pub(crate) fn prompt_admin_credentials() -> (String, String) {
-    println!("[INFO] Please enter admin credentials:");
-
-    // Prompt for email
-    let mut email = String::new();
-    print!("Admin email: ");
-    if let Err(error) = stdout().flush() {
-        eprintln!("[ERROR] Failed to flush stdout while prompting for admin email: {error}");
-        println!("[WARN] Using default admin credentials as fallback.");
-        return create_default_admin();
-    }
-    if let Err(error) = stdin().read_line(&mut email) {
-        eprintln!("[ERROR] Failed to read admin email from stdin: {error}");
-        println!("[WARN] Using default admin credentials as fallback.");
-        return create_default_admin();
-    }
-    let email = email.trim().to_string();
-
-    // Prompt for password securely (no echo)
-    let password = match rpassword::prompt_password("Admin password: ") {
-        Ok(password) => password,
-        Err(e) => {
-            eprintln!("[ERROR] Failed to read password: {}", e);
-            println!("[WARN] Using default admin credentials as fallback.");
-            return create_default_admin();
-        }
-    };
-
-    // Simple validation
-    if email.is_empty() || password.is_empty() {
-        println!(
-            "[WARN] Email or password cannot be empty. Using default email and a random password."
-        );
-        return create_default_admin();
-    }
-
-    (email, password)
-}
-
-/// Create default admin credentials as a fallback
-pub(crate) fn create_default_admin() -> (String, String) {
-    use rand::RngExt;
-
-    // Characters to use for password generation
-    const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-
-    // Generate a secure random password
-    let mut rng = rand::rng();
-    let password: String = (0..12)
-        .map(|_| {
-            let idx = rng.random_range(0..CHARSET.len());
-            CHARSET[idx] as char
-        })
-        .collect();
-
-    // Use a default admin email
-    let email = "admin@example.com".to_string();
-
-    println!("[INFO] Creating default admin user");
-
-    (email, password)
 }

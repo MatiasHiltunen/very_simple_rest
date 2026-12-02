@@ -40,7 +40,8 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    future::Future,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 // ─── StaticSecretProvider ─────────────────────────────────────────────────────
@@ -61,6 +62,7 @@ impl StaticSecretProvider {
     }
 
     /// Add a secret and return `self` for builder-style chaining.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         Arc::make_mut(&mut self.secrets).insert(name.into(), value.into());
         self
@@ -78,14 +80,16 @@ impl std::fmt::Debug for StaticSecretProvider {
 }
 
 impl SecretProvider for StaticSecretProvider {
-    async fn resolve(&self, secret: &SecretRef) -> VsrResult<String> {
-        self.secrets
-            .get(&secret.name)
-            .cloned()
-            .ok_or_else(|| VsrError::Secret {
-                name: secret.name.clone(),
-                reason: "not found in StaticSecretProvider".into(),
-            })
+    fn resolve(&self, secret: &SecretRef) -> impl Future<Output = VsrResult<String>> + Send {
+        std::future::ready(
+            self.secrets
+                .get(&secret.name)
+                .cloned()
+                .ok_or_else(|| VsrError::Secret {
+                    name: secret.name.clone(),
+                    reason: "not found in StaticSecretProvider".into(),
+                }),
+        )
     }
 
     fn owns(&self, name: &str) -> bool {
@@ -115,18 +119,18 @@ impl MockClock {
 
     /// Set the current timestamp.
     pub fn set(&self, ts: UnixTimestamp) {
-        *self.ts.lock().unwrap() = ts;
+        *self.ts.lock().unwrap_or_else(PoisonError::into_inner) = ts;
     }
 
     /// Advance the clock by `secs` seconds.
     pub fn advance(&self, secs: i64) {
-        *self.ts.lock().unwrap() += secs;
+        *self.ts.lock().unwrap_or_else(PoisonError::into_inner) += secs;
     }
 }
 
 impl Clock for MockClock {
     fn now_unix(&self) -> UnixTimestamp {
-        *self.ts.lock().unwrap()
+        *self.ts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -142,9 +146,9 @@ pub struct SequentialIdGenerator {
 }
 
 impl IdGenerator for SequentialIdGenerator {
-    async fn generate(&self) -> String {
-        let mut n = self.counter.lock().unwrap();
+    fn generate(&self) -> impl Future<Output = String> + Send {
+        let mut n = self.counter.lock().unwrap_or_else(PoisonError::into_inner);
         *n += 1;
-        format!("id-{n}")
+        std::future::ready(format!("id-{n}"))
     }
 }

@@ -95,7 +95,7 @@ pub fn describe_secret_ref(secret: &SecretRef) -> Option<String> {
         SecretRef::SystemdCredential { id } => {
             let path = Path::new("/run/credentials").join(id);
             if path.is_file() {
-                Some(format!("systemd credential `{}`", id))
+                Some(format!("systemd credential `{id}`"))
             } else {
                 None
             }

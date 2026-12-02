@@ -101,14 +101,17 @@ pub(super) fn request_context(
     headers: HeaderFields,
     body: Bytes,
     peer_addr: Option<SocketAddr>,
-) -> Result<RequestContext, ResponseEnvelope> {
+) -> Result<RequestContext, Box<ResponseEnvelope>> {
     if !super::routes::valid_percent_encoding(path)
         || !super::routes::valid_percent_encoding(query)
         || percent_encoding::percent_decode_str(query)
             .decode_utf8()
             .is_err()
     {
-        return Err(ResponseEnvelope::error(400, "Invalid URL encoding"));
+        return Err(Box::new(ResponseEnvelope::error(
+            400,
+            "Invalid URL encoding",
+        )));
     }
     // Use a server-issued ID. A caller-provided ID is still available in headers.
     Ok(RequestContext {
@@ -171,18 +174,12 @@ pub(super) async fn dispatch(
             } else {
                 405
             });
-            response
-                .headers
-                .append("allow", "GET, HEAD, OPTIONS")
-                .expect("static header");
+            let _ = response.headers.append("allow", "GET, HEAD, OPTIONS");
             return response;
         }
         let ready = context.path == "/healthz" || readiness.is_ready();
         let mut response = ResponseEnvelope::status(if ready { 200 } else { 503 });
-        response
-            .headers
-            .append("content-type", "text/plain")
-            .expect("static header");
+        let _ = response.headers.append("content-type", "text/plain");
         response.body =
             ResponseBody::Bytes(Bytes::from_static(if ready { b"ok" } else { b"not ready" }));
         return response;

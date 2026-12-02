@@ -304,6 +304,19 @@ jobs:
           -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra
           --no-verify --locked
 
+      - name: Enforce Strict Clippy On New Architecture Crates
+        run: |
+          cargo clippy -p vsr-core -p vsr-runtime --all-features --lib --locked -- -D warnings
+          cargo clippy -p vsr-core -p vsr-runtime --no-default-features --lib --locked -- -D warnings
+
+      - name: Keep CLI Prompt And Object Store Out Of Core Runtime Facade
+        shell: bash
+        run: |
+          cargo tree -p rest_macro_core --no-default-features --features sqlite,storage-local -e normal --prefix none --locked > core-runtime-dependencies.txt
+          if grep -E '^(rpassword |object_store )' core-runtime-dependencies.txt; then
+            exit 1
+          fi
+
       - name: Enforce Workspace Lint Policy
         run: cargo clippy --workspace --all-features --all-targets
 

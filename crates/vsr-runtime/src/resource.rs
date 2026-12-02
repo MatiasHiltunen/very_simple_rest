@@ -247,6 +247,7 @@ impl<S: TextCrudStore> TextCrudService<S> {
     }
 
     /// Build the same protected routes for either HTTP adapter.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn routes<A: RequestAuthenticator>(
         self: &Arc<Self>,
         authenticator: Arc<A>,
@@ -319,6 +320,7 @@ impl<S: TextCrudStore> TextCrudService<S> {
 
     /// Run an operation from a native transport after that transport has
     /// authenticated the request and supplied its canonical identity.
+    #[allow(clippy::too_many_lines)]
     pub async fn execute(
         &self,
         action: TextCrudAction,
@@ -588,6 +590,7 @@ struct TextListQuery {
     filters: TextFilters,
 }
 
+#[allow(clippy::too_many_lines)]
 fn parse_query(raw_query: &str, config: &TextCrudConfig) -> Result<TextListQuery, ClientError> {
     let mut query: HashMap<String, String> = form_urlencoded::parse(raw_query.as_bytes())
         .map(|(key, value)| (key.into_owned(), value.into_owned()))

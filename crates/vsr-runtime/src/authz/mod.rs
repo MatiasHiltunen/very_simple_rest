@@ -17,6 +17,7 @@
 //! policy model in Rust. Future adapters:
 //! - `OpaAuthzEngine` — delegates to an OPA (Open Policy Agent) sidecar.
 //! - `CedarAuthzEngine` — uses AWS Cedar for policy evaluation.
+//!
 //! These are placeholders behind `authz-opa` / `authz-cedar` features.
 
 use std::{collections::HashMap, future::Future};
@@ -43,6 +44,7 @@ pub struct RoleRequirements {
 
 impl RoleRequirements {
     /// Use the update role for create when legacy schemas omit a create role.
+    #[must_use]
     pub fn with_legacy_defaults(mut self) -> Self {
         if self.create.is_none() {
             self.create = self.update.clone();

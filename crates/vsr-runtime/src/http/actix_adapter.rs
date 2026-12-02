@@ -77,80 +77,81 @@ impl Drop for ActixServerHandle {
     }
 }
 
-/// Actix implementation of HttpServer. Framework-specific types stay in this module.
+/// Actix implementation of `HttpServer`. Framework-specific types stay in this module.
 #[derive(Debug)]
 pub struct ActixHttpServer;
 
 impl HttpServer for ActixHttpServer {
     type Handle = ActixServerHandle;
 
-    async fn serve(
+    fn serve(
         config: ServerConfig,
         middleware: MiddlewareConfig,
         routes: Vec<(HttpMethod, String, Handler)>,
-    ) -> VsrResult<Self::Handle> {
-        validate_configuration(&config, &middleware)?;
-        let routes = Arc::new(RouteTable::from_routes(routes)?);
-        let tls = config.tls.as_ref().map(load_tls).transpose()?;
-        let max_body = config.max_body_bytes;
-        let readiness = config.readiness.clone();
-        let state = web::Data::new(State {
-            routes,
-            readiness: readiness.clone(),
-        });
-        let mut server = actix_web::HttpServer::new(move || {
-            App::new()
-                .app_data(state.clone())
-                .app_data(web::PayloadConfig::default().limit(max_body))
-                .wrap(Condition::new(middleware.compression, Compress::default()))
-                .wrap(Condition::new(
-                    middleware.cors.is_some(),
-                    cors_middleware(&middleware),
-                ))
-                .wrap(security_headers(&middleware))
-                .default_service(web::to(dispatch))
-        })
-        .disable_signals()
-        .shutdown_timeout(
-            config
-                .shutdown_timeout
-                .as_secs()
-                .saturating_add(u64::from(config.shutdown_timeout.subsec_nanos() > 0)),
-        );
-        if let Some(workers) = config.workers {
-            server = server.workers(workers);
-        }
-        let server = match tls {
-            Some(tls) => server.bind_rustls_0_23(config.addr, tls),
-            None => server.bind(config.addr),
-        }
-        .map_err(|e| VsrError::Other(format!("failed to bind {}: {e}", config.addr).into()))?;
-        let addresses = server.addrs();
-        let running = server.run();
-        let inner = running.handle();
-        let (completed, completion) = tokio::sync::watch::channel(false);
-        let guard = ReadinessGuard(readiness.clone(), completed);
-        let task = tokio::spawn(async move {
-            let _guard = guard;
-            running.await
-        });
-        Ok(ActixServerHandle {
-            inner,
-            task: Some(task),
-            readiness,
-            addresses,
-            completion,
-        })
+    ) -> impl std::future::Future<Output = VsrResult<Self::Handle>> + Send {
+        std::future::ready((|| {
+            validate_configuration(&config, &middleware)?;
+            let routes = Arc::new(RouteTable::from_routes(routes)?);
+            let tls = config.tls.as_ref().map(load_tls).transpose()?;
+            let max_body = config.max_body_bytes;
+            let readiness = config.readiness.clone();
+            let state = web::Data::new(State {
+                routes,
+                readiness: readiness.clone(),
+            });
+            let mut server = actix_web::HttpServer::new(move || {
+                App::new()
+                    .app_data(state.clone())
+                    .app_data(web::PayloadConfig::default().limit(max_body))
+                    .wrap(Condition::new(middleware.compression, Compress::default()))
+                    .wrap(Condition::new(
+                        middleware.cors.is_some(),
+                        cors_middleware(&middleware),
+                    ))
+                    .wrap(security_headers(&middleware))
+                    .default_service(web::to(dispatch))
+            })
+            .disable_signals()
+            .shutdown_timeout(
+                config
+                    .shutdown_timeout
+                    .as_secs()
+                    .saturating_add(u64::from(config.shutdown_timeout.subsec_nanos() > 0)),
+            );
+            if let Some(workers) = config.workers {
+                server = server.workers(workers);
+            }
+            let server = match tls {
+                Some(tls) => server.bind_rustls_0_23(config.addr, tls),
+                None => server.bind(config.addr),
+            }
+            .map_err(|e| VsrError::Other(format!("failed to bind {}: {e}", config.addr).into()))?;
+            let addresses = server.addrs();
+            let running = server.run();
+            let inner = running.handle();
+            let (completed, completion) = tokio::sync::watch::channel(false);
+            let guard = ReadinessGuard(readiness.clone(), completed);
+            let task = tokio::spawn(async move {
+                let _guard = guard;
+                running.await
+            });
+            Ok(ActixServerHandle {
+                inner,
+                task: Some(task),
+                readiness,
+                addresses,
+                completion,
+            })
+        })())
     }
 
     async fn shutdown(mut handle: Self::Handle) -> VsrResult<()> {
         handle.readiness.set_ready(false);
         handle.inner.stop(true).await;
-        handle
-            .task
-            .take()
-            .expect("running server task")
-            .await
+        let Some(task) = handle.task.take() else {
+            return Ok(());
+        };
+        task.await
             .map_err(|e| VsrError::Other(format!("server task failed: {e}").into()))?
             .map_err(|e| VsrError::Other(format!("server failed: {e}").into()))
     }
@@ -185,6 +186,7 @@ async fn dispatch(
 
 /// Convert a request in an existing Actix application to the shared handler
 /// contract. Native and generated routes can use this without a second server.
+#[allow(clippy::result_large_err)]
 pub fn request_context_from_actix(
     req: &HttpRequest,
     body: Bytes,
@@ -203,6 +205,7 @@ pub fn request_context_from_actix(
         body,
         req.peer_addr(),
     )
+    .map_err(|response| *response)
 }
 
 /// Convert a framework-neutral response for a legacy Actix route that is
@@ -229,7 +232,7 @@ pub fn envelope_to_response(envelope: ResponseEnvelope) -> HttpResponse {
 fn security_headers(config: &MiddlewareConfig) -> DefaultHeaders {
     header_values(config)
         .into_iter()
-        .fold(DefaultHeaders::new(), |headers, value| headers.add(value))
+        .fold(DefaultHeaders::new(), DefaultHeaders::add)
 }
 
 fn cors_middleware(config: &MiddlewareConfig) -> actix_cors::Cors {
