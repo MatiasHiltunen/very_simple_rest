@@ -2,9 +2,11 @@ export type * from "./generated/index";
 
 export type DeepOptional<T> = T extends Array<infer U>
   ? Array<DeepOptional<U>>
-  : T extends object
-    ? { [K in keyof T]?: DeepOptional<Exclude<T[K], null>> }
-    : Exclude<T, null>;
+  : T extends bigint
+    ? number | bigint
+    : T extends object
+      ? { [K in keyof T]?: DeepOptional<Exclude<T[K], null>> }
+      : Exclude<T, null>;
 
 export type VsrInput<T> = DeepOptional<T>;
 export type VsrField = VsrInput<import("./generated/FieldInputDocument").FieldInputDocument> & {

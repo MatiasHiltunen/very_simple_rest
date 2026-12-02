@@ -88,6 +88,10 @@ function injectRequiredInput(args, generatedPathValue) {
     return injectAfter(2);
   }
 
+  if (command === "gen" && ["server", "expand", "client", "openapi"].includes(subcommand)) {
+    return injectAfter(2);
+  }
+
   if (command === "migrate" && ["generate", "check", "inspect"].includes(subcommand)) {
     return injectAfter(2);
   }
@@ -216,7 +220,9 @@ export async function materializeSchema(configPath, nativeInvocation) {
     [...nativeInvocation.argsPrefix, "render-schema", "--output", generatedPath],
     {
       cwd: nativeInvocation.cwd,
-      input: JSON.stringify(service),
+      input: JSON.stringify(service, (_key, value) =>
+        typeof value === "bigint" ? Number(value) : value
+      ),
       encoding: "utf8",
       stdio: ["pipe", "inherit", "inherit"]
     }

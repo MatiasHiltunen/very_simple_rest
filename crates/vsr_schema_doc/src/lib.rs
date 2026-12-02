@@ -996,8 +996,8 @@ pub struct FieldDocument {
     pub transforms: Vec<String>,
     #[serde(default)]
     pub relation: Option<RelationDocument>,
-    #[serde(default)]
-    pub validate: Option<FieldValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garde: Option<FieldValidationDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1023,16 +1023,70 @@ pub struct RelationDocument {
     pub nested_route: bool,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct FieldValidationDocument {
-    #[serde(default)]
-    pub min_length: Option<usize>,
-    #[serde(default)]
-    pub max_length: Option<usize>,
-    #[serde(default)]
-    pub minimum: Option<NumericBoundDocument>,
-    #[serde(default)]
-    pub maximum: Option<NumericBoundDocument>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ascii: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alphanumeric: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub email: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub url: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ip: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ipv4: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ipv6: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phone_number: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub credit_card: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contains: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<LengthValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<RangeValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<Box<FieldValidationDocument>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct LengthValidationDocument {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equal: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct RangeValidationDocument {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<NumericBoundDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<NumericBoundDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equal: Option<NumericBoundDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1143,8 +1197,8 @@ pub struct FieldMapConfigDocument {
     pub transforms: Vec<String>,
     #[serde(default)]
     pub relation: Option<RelationDocument>,
-    #[serde(default)]
-    pub validate: Option<FieldValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garde: Option<FieldValidationDocument>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1496,8 +1550,8 @@ pub struct FieldInputDocument {
     pub transforms: Vec<String>,
     #[serde(default)]
     pub relation: Option<RelationDocument>,
-    #[serde(default)]
-    pub validate: Option<FieldValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garde: Option<FieldValidationDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1531,8 +1585,8 @@ pub struct FieldMapConfigInputDocument {
     pub transforms: Vec<String>,
     #[serde(default)]
     pub relation: Option<RelationDocument>,
-    #[serde(default)]
-    pub validate: Option<FieldValidationDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garde: Option<FieldValidationDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1713,7 +1767,7 @@ fn normalize_field_input_document(input: FieldInputDocument) -> Result<FieldDocu
         unique: input.unique,
         transforms: input.transforms,
         relation: input.relation,
-        validate: input.validate,
+        garde: input.garde,
     })
 }
 
@@ -1958,7 +2012,7 @@ impl FieldMapValueDocument {
                 unique: false,
                 transforms: Vec::new(),
                 relation: None,
-                validate: None,
+                garde: None,
             }),
             Self::Config(field) => field.into_document::<E>(key),
         }
@@ -1983,7 +2037,7 @@ impl FieldMapValueInputDocument {
                 unique: false,
                 transforms: Vec::new(),
                 relation: None,
-                validate: None,
+                garde: None,
             }),
             Self::Config(field) => field.into_input_document::<E>(key),
         }
@@ -2015,7 +2069,7 @@ impl FieldMapConfigDocument {
             unique: self.unique,
             transforms: self.transforms,
             relation: self.relation,
-            validate: self.validate,
+            garde: self.garde,
         })
     }
 }
@@ -2045,7 +2099,7 @@ impl FieldMapConfigInputDocument {
             unique: self.unique,
             transforms: self.transforms,
             relation: self.relation,
-            validate: self.validate,
+            garde: self.garde,
         })
     }
 }

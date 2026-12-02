@@ -4,4 +4,4 @@ import type { FieldValidationDocument } from "./FieldValidationDocument";
 import type { GeneratedValueDocument } from "./GeneratedValueDocument";
 import type { RelationDocument } from "./RelationDocument";
 
-export type FieldDocument = { name: string, api_name: string | null, type: FieldTypeDocument, items: FieldTypeDocument | null, fields: Array<FieldDocument>, nullable: boolean, id: boolean, generated: GeneratedValueDocument, unique: boolean, transforms: Array<string>, relation: RelationDocument | null, validate: FieldValidationDocument | null, };
+export type FieldDocument = { name: string, api_name: string | null, type: FieldTypeDocument, items: FieldTypeDocument | null, fields: Array<FieldDocument>, nullable: boolean, id: boolean, generated: GeneratedValueDocument, unique: boolean, transforms: Array<string>, relation: RelationDocument | null, garde?: FieldValidationDocument | null, };

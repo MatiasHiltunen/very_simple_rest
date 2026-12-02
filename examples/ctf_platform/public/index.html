@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FlagForge CTF — Capture The Flag Platform</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand" id="brand-home" role="button" tabindex="0">
+          <span class="brand-mark">FF</span>
+          <div>
+            <div class="brand-name">FlagForge CTF</div>
+            <div class="brand-sub">TypeScript VSR Platform</div>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" aria-label="Main navigation">
+          <button class="nav-tab is-active" data-view="events">Events</button>
+          <button class="nav-tab" data-view="challenges">Challenges</button>
+          <button class="nav-tab" data-view="scoreboard">Scoreboard</button>
+          <button class="nav-tab" data-view="teams">Teams</button>
+          <button class="nav-tab nav-admin is-hidden" data-view="organizer" id="nav-organizer">
+            Organizer Studio
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <div id="active-team-wrap" class="active-team-wrap is-hidden">
+            <label for="active-team-select" class="sr-only">Active team</label>
+            <select id="active-team-select" class="select-compact" title="Active team"></select>
+          </div>
+          <div id="auth-controls" class="auth-controls"></div>
+        </div>
+      </header>
+
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+      <main class="main-content">
+        <section id="view-events" class="view-panel"></section>
+        <section id="view-challenges" class="view-panel is-hidden"></section>
+        <section id="view-scoreboard" class="view-panel is-hidden"></section>
+        <section id="view-teams" class="view-panel is-hidden"></section>
+        <section id="view-organizer" class="view-panel is-hidden"></section>
+      </main>
+
+      <footer class="footer">
+        <div>
+          Powered by <strong>Very Simple REST</strong> (<code>vsr.config.ts</code> &rarr;
+          <code>api.eon</code> &rarr; generated browser client)
+        </div>
+        <div class="footer-links">
+          <a href="/account" target="_blank" rel="noreferrer">Account Portal</a>
+          <a href="/account/admin" target="_blank" rel="noreferrer">Auth Admin</a>
+          <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>
+        </div>
+      </footer>
+    </div>
+
+    <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">
+      <div class="modal-card" id="modal-card">
+        <div class="modal-header">
+          <h2 id="modal-title"></h2>
+          <button class="icon-btn" id="modal-close" aria-label="Close modal">&times;</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

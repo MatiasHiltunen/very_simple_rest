@@ -1,0 +1,13 @@
+{
+  "name": "flagforge-ctf-example",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check": "node ../../packages/vsr/bin/vsr.mjs check --strict",
+    "client": "node ../../packages/vsr/bin/vsr.mjs gen client --force",
+    "setup": "node ../../packages/vsr/bin/vsr.mjs setup",
+    "serve": "node ../../packages/vsr/bin/vsr.mjs serve"
+  }
+}

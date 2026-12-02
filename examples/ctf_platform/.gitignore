@@ -1,0 +1,4 @@
+.env
+var/
+certs/
+node_modules/

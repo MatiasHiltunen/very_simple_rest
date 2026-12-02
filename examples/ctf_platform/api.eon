@@ -1,0 +1,2057 @@
+clients: {
+	ts: {
+		emit_js: true
+		include_builtin_auth: true
+		output_dir: {
+			path: "public/gen/client"
+		}
+		package_name: "flagforge-ctf-client"
+		server_url: "/api"
+	}
+}
+database: {
+	engine: {
+		kind: "Sqlx"
+	}
+}
+db: "Sqlite"
+enums: [
+	{
+		name: "ChallengeCategory"
+		values: [
+			"web"
+			"crypto"
+			"pwn"
+			"rev"
+			"forensics"
+			"osint"
+			"misc"
+		]
+	}
+	{
+		name: "ChallengeDifficulty"
+		values: ["easy", "medium", "hard", "insane"]
+	}
+	{
+		name: "ChallengeStatus"
+		values: ["draft", "published", "archived"]
+	}
+	{
+		name: "EventStatus"
+		values: ["draft", "upcoming", "live", "ended"]
+	}
+	{
+		name: "TeamMemberRole"
+		values: ["captain", "member"]
+	}
+]
+logging: {
+	default_filter: "info"
+	filter_env: "RUST_LOG"
+	timestamp: "Millis"
+}
+mixins: [
+	{
+		fields: [
+			{
+				generated: "CreatedAt"
+				id: false
+				name: "created_at"
+				nullable: false
+				type: "DateTime"
+				unique: false
+			}
+			{
+				generated: "UpdatedAt"
+				id: false
+				name: "updated_at"
+				nullable: false
+				type: "DateTime"
+				unique: false
+			}
+		]
+		name: "Timestamps"
+	}
+]
+module: "flagforge_ctf"
+resources: [
+	{
+		access: {
+			read: "public"
+		}
+		api_name: "announcements"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 4000
+						min: 3
+					}
+				}
+				generated: "None"
+				id: false
+				name: "body"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_event.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "pinned"
+				nullable: false
+				type: "Bool"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 140
+						min: 3
+					}
+				}
+				generated: "None"
+				id: false
+				name: "title"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["event_id"]
+				unique: false
+			}
+		]
+		name: "Announcement"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			update: "admin"
+		}
+		table: "ctf_announcement"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		actions: [
+			{
+				behavior: {
+					kind: "UpdateFields"
+					set: {
+						status: "published"
+					}
+				}
+				method: "POST"
+				name: "publish"
+				path: "publish"
+				target: "Item"
+			}
+			{
+				behavior: {
+					kind: "UpdateFields"
+					set: {
+						status: "archived"
+					}
+				}
+				method: "POST"
+				name: "archive"
+				path: "archive"
+				target: "Item"
+			}
+		]
+		api: {
+			contexts: [
+				{
+					fields: [
+						"id"
+						"event_id"
+						"slug"
+						"title"
+						"category"
+						"difficulty"
+						"points"
+						"status"
+						"prompt"
+						"connection_info"
+						"attachment_url"
+						"author_handle"
+						"solve_count"
+						"viewer_solved"
+						"created_at"
+						"updated_at"
+					]
+					name: "card"
+				}
+				{
+					fields: [
+						"id"
+						"event_id"
+						"slug"
+						"title"
+						"category"
+						"difficulty"
+						"points"
+						"status"
+						"prompt"
+						"connection_info"
+						"attachment_url"
+						"author_handle"
+						"solve_count"
+						"viewer_solved"
+						"hints"
+						"created_at"
+						"updated_at"
+					]
+					name: "detail"
+				}
+			]
+			default_context: "card"
+			fields: [
+				{
+					from: "attachment_url"
+					name: "attachment_url"
+				}
+				{
+					from: "author_handle"
+					name: "author_handle"
+				}
+				{
+					from: "category"
+					name: "category"
+				}
+				{
+					from: "connection_info"
+					name: "connection_info"
+				}
+				{
+					from: "created_at"
+					name: "created_at"
+				}
+				{
+					from: "difficulty"
+					name: "difficulty"
+				}
+				{
+					from: "event_id"
+					name: "event_id"
+				}
+				{
+					embed: {
+						from: "ChallengeHint"
+						limit: 10
+						sort: {
+							by: "sort_order"
+							order: "Asc"
+						}
+						where: {
+							challenge_id: "$id"
+						}
+					}
+					name: "hints"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "points"
+					name: "points"
+				}
+				{
+					from: "prompt"
+					name: "prompt"
+				}
+				{
+					from: "slug"
+					name: "slug"
+				}
+				{
+					from: "solve_count"
+					name: "solve_count"
+				}
+				{
+					from: "status"
+					name: "status"
+				}
+				{
+					from: "title"
+					name: "title"
+				}
+				{
+					from: "updated_at"
+					name: "updated_at"
+				}
+				{
+					exists: {
+						from: "Solve"
+						where: {
+							challenge_id: "$id"
+							user_id: "$user.id"
+						}
+					}
+					name: "viewer_solved"
+				}
+			]
+		}
+		api_name: "challenges"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 500
+					}
+				}
+				generated: "None"
+				id: false
+				name: "attachment_url"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "author_handle"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "category"
+				nullable: false
+				type: "ChallengeCategory"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 500
+					}
+				}
+				generated: "None"
+				id: false
+				name: "connection_info"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "difficulty"
+				nullable: false
+				type: "ChallengeDifficulty"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_event.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						max: 5000
+						min: 10
+					}
+				}
+				generated: "None"
+				id: false
+				name: "points"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 12000
+						min: 5
+					}
+				}
+				generated: "None"
+				id: false
+				name: "prompt"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 100
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "slug"
+				nullable: false
+				transforms: ["trim", "lowercase"]
+				type: "String"
+				unique: true
+			}
+			{
+				garde: {
+					range: {
+						min: 0
+					}
+				}
+				generated: "None"
+				id: false
+				name: "solve_count"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "status"
+				nullable: false
+				type: "ChallengeStatus"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 140
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "title"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["event_id", "status"]
+				unique: false
+			}
+			{
+				fields: ["event_id", "category"]
+				unique: false
+			}
+			{
+				fields: ["status"]
+				unique: false
+			}
+			{
+				fields: ["points"]
+				unique: false
+			}
+		]
+		list: {
+			default_limit: 100
+			max_limit: 200
+		}
+		name: "Challenge"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			update: "admin"
+		}
+		table: "ctf_challenge"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api_name: "challenge-hints"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 2000
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "body"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "challenge_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_challenge.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						max: 50
+						min: 1
+					}
+				}
+				generated: "None"
+				id: false
+				name: "sort_order"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 120
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "title"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["challenge_id", "sort_order"]
+				unique: false
+			}
+		]
+		name: "ChallengeHint"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			update: "admin"
+		}
+		table: "ctf_challenge_hint"
+		use: ["Timestamps"]
+	}
+	{
+		api_name: "challenge-secrets"
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "challenge_id"
+				nullable: false
+				relation: {
+					nested_route: false
+					on_delete: "Cascade"
+					references: "ctf_challenge.id"
+				}
+				type: "I64"
+				unique: true
+			}
+			{
+				garde: {
+					length: {
+						max: 256
+						min: 4
+					}
+				}
+				generated: "None"
+				id: false
+				name: "flag_value"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 8000
+					}
+				}
+				generated: "None"
+				id: false
+				name: "solution_notes"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["flag_value"]
+				unique: false
+			}
+		]
+		name: "ChallengeSecret"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			read: "admin"
+			update: "admin"
+		}
+		table: "ctf_challenge_secret"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		actions: [
+			{
+				behavior: {
+					kind: "UpdateFields"
+					set: {
+						status: "live"
+					}
+				}
+				method: "POST"
+				name: "go_live"
+				path: "go-live"
+				target: "Item"
+			}
+			{
+				behavior: {
+					kind: "UpdateFields"
+					set: {
+						status: "ended"
+					}
+				}
+				method: "POST"
+				name: "end_event"
+				path: "end"
+				target: "Item"
+			}
+		]
+		api: {
+			contexts: [
+				{
+					fields: [
+						"id"
+						"slug"
+						"title"
+						"summary"
+						"description"
+						"status"
+						"starts_at"
+						"ends_at"
+						"max_team_size"
+						"published_challenges"
+						"registered_teams"
+						"total_solves"
+						"created_at"
+						"updated_at"
+					]
+					name: "card"
+				}
+				{
+					fields: [
+						"id"
+						"slug"
+						"title"
+						"summary"
+						"description"
+						"status"
+						"starts_at"
+						"ends_at"
+						"max_team_size"
+						"published_challenges"
+						"registered_teams"
+						"total_solves"
+						"announcements"
+						"created_at"
+						"updated_at"
+					]
+					name: "detail"
+				}
+			]
+			default_context: "card"
+			fields: [
+				{
+					embed: {
+						from: "Announcement"
+						limit: 20
+						sort: {
+							by: "id"
+							order: "Desc"
+						}
+						where: {
+							event_id: "$id"
+						}
+					}
+					name: "announcements"
+				}
+				{
+					from: "created_at"
+					name: "created_at"
+				}
+				{
+					from: "description"
+					name: "description"
+				}
+				{
+					from: "ends_at"
+					name: "ends_at"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "max_team_size"
+					name: "max_team_size"
+				}
+				{
+					aggregate: {
+						from: "Challenge"
+						op: "Count"
+						where: {
+							event_id: "$id"
+							status: "published"
+						}
+					}
+					name: "published_challenges"
+				}
+				{
+					aggregate: {
+						from: "EventRegistration"
+						op: "Count"
+						where: {
+							event_id: "$id"
+						}
+					}
+					name: "registered_teams"
+				}
+				{
+					from: "slug"
+					name: "slug"
+				}
+				{
+					from: "starts_at"
+					name: "starts_at"
+				}
+				{
+					from: "status"
+					name: "status"
+				}
+				{
+					from: "summary"
+					name: "summary"
+				}
+				{
+					from: "title"
+					name: "title"
+				}
+				{
+					aggregate: {
+						from: "Solve"
+						op: "Count"
+						where: {
+							event_id: "$id"
+						}
+					}
+					name: "total_solves"
+				}
+				{
+					from: "updated_at"
+					name: "updated_at"
+				}
+			]
+		}
+		api_name: "events"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 8000
+						min: 3
+					}
+				}
+				generated: "None"
+				id: false
+				name: "description"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+						min: 4
+					}
+				}
+				generated: "None"
+				id: false
+				name: "ends_at"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						max: 32
+						min: 1
+					}
+				}
+				generated: "None"
+				id: false
+				name: "max_team_size"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 80
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "slug"
+				nullable: false
+				transforms: ["trim", "lowercase"]
+				type: "String"
+				unique: true
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+						min: 4
+					}
+				}
+				generated: "None"
+				id: false
+				name: "starts_at"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "status"
+				nullable: false
+				type: "EventStatus"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 280
+						min: 3
+					}
+				}
+				generated: "None"
+				id: false
+				name: "summary"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 140
+						min: 3
+					}
+				}
+				generated: "None"
+				id: false
+				name: "title"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["status"]
+				unique: false
+			}
+		]
+		list: {
+			default_limit: 50
+			max_limit: 100
+		}
+		name: "Event"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			update: "admin"
+		}
+		table: "ctf_event"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api_name: "event-registrations"
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_event.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "registered_by_user_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "team_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_team.id"
+				}
+				type: "I64"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["event_id", "team_id"]
+				unique: true
+			}
+			{
+				fields: ["team_id"]
+				unique: false
+			}
+			{
+				fields: ["registered_by_user_id"]
+				unique: false
+			}
+		]
+		name: "EventRegistration"
+		policies: {
+			admin_bypass: true
+			create: {
+				assign: ["registered_by_user_id=user.id"]
+				require: {
+					all_of: [
+						{
+							exists: {
+								resource: "TeamMember"
+								where: [
+									{
+										equals: "input.team_id"
+										field: "team_id"
+										is_not_null: false
+										is_null: false
+									}
+									"user_id=user.id"
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "Event"
+								where: [
+									{
+										equals: "input.event_id"
+										field: "id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										any_of: [
+											{
+												equals: "upcoming"
+												field: "status"
+												is_not_null: false
+												is_null: false
+											}
+											{
+												equals: "live"
+												field: "status"
+												is_not_null: false
+												is_null: false
+											}
+										]
+									}
+								]
+							}
+						}
+					]
+				}
+			}
+			delete: {
+				any_of: [
+					"registered_by_user_id=user.id"
+					{
+						exists: {
+							resource: "Team"
+							where: [
+								{
+									equals_field: "team_id"
+									field: "id"
+									is_not_null: false
+									is_null: false
+								}
+								"captain_user_id=user.id"
+							]
+						}
+					}
+				]
+			}
+		}
+		roles: {
+			create: "user"
+			delete: "user"
+		}
+		table: "ctf_event_registration"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api: {
+			fields: [
+				{
+					from: "awarded_points"
+					name: "awarded_points"
+				}
+				{
+					from: "challenge_id"
+					name: "challenge_id"
+				}
+				{
+					from: "created_at"
+					name: "created_at"
+				}
+				{
+					from: "event_id"
+					name: "event_id"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "solver_handle"
+					name: "solver_handle"
+				}
+				{
+					from: "team_id"
+					name: "team_id"
+				}
+				{
+					from: "user_id"
+					name: "user_id"
+				}
+			]
+		}
+		api_name: "solves"
+		fields: [
+			{
+				garde: {
+					range: {
+						max: 5000
+						min: 10
+					}
+				}
+				generated: "None"
+				id: false
+				name: "awarded_points"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "challenge_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_challenge.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_event.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 48
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "solver_handle"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 256
+						min: 4
+					}
+				}
+				generated: "None"
+				id: false
+				name: "submitted_flag"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "team_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_team.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "user_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["team_id", "challenge_id"]
+				unique: true
+			}
+			{
+				fields: ["event_id", "created_at"]
+				unique: false
+			}
+			{
+				fields: ["challenge_id"]
+				unique: false
+			}
+			{
+				fields: ["user_id"]
+				unique: false
+			}
+		]
+		name: "Solve"
+		on_create: [
+			{
+				action: "Increment"
+				field: "solve_count"
+				target: "Challenge"
+				target_id_field: "challenge_id"
+			}
+			{
+				action: "Increment"
+				field: "total_solves"
+				target: "Team"
+				target_id_field: "team_id"
+			}
+		]
+		on_delete: [
+			{
+				action: "Decrement"
+				field: "solve_count"
+				target: "Challenge"
+				target_id_field: "challenge_id"
+			}
+			{
+				action: "Decrement"
+				field: "total_solves"
+				target: "Team"
+				target_id_field: "team_id"
+			}
+		]
+		policies: {
+			admin_bypass: false
+			create: {
+				assign: ["user_id=user.id"]
+				require: {
+					all_of: [
+						{
+							exists: {
+								resource: "TeamMember"
+								where: [
+									{
+										equals: "input.team_id"
+										field: "team_id"
+										is_not_null: false
+										is_null: false
+									}
+									"user_id=user.id"
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "EventRegistration"
+								where: [
+									{
+										equals: "input.event_id"
+										field: "event_id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "input.team_id"
+										field: "team_id"
+										is_not_null: false
+										is_null: false
+									}
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "Event"
+								where: [
+									{
+										equals: "input.event_id"
+										field: "id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "live"
+										field: "status"
+										is_not_null: false
+										is_null: false
+									}
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "Challenge"
+								where: [
+									{
+										equals: "input.challenge_id"
+										field: "id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "input.event_id"
+										field: "event_id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "published"
+										field: "status"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "input.awarded_points"
+										field: "points"
+										is_not_null: false
+										is_null: false
+									}
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "ChallengeSecret"
+								where: [
+									{
+										equals: "input.challenge_id"
+										field: "challenge_id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "input.submitted_flag"
+										field: "flag_value"
+										is_not_null: false
+										is_null: false
+									}
+								]
+							}
+						}
+					]
+				}
+			}
+		}
+		roles: {
+			create: "user"
+			delete: "admin"
+		}
+		table: "ctf_solve"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api: {
+			contexts: [
+				{
+					fields: [
+						"id"
+						"name"
+						"tag"
+						"affiliation"
+						"bio"
+						"captain_user_id"
+						"member_count"
+						"total_solves"
+						"viewer_is_member"
+						"created_at"
+						"updated_at"
+					]
+					name: "card"
+				}
+				{
+					fields: [
+						"id"
+						"name"
+						"tag"
+						"affiliation"
+						"bio"
+						"captain_user_id"
+						"member_count"
+						"total_solves"
+						"viewer_is_member"
+						"members"
+						"created_at"
+						"updated_at"
+					]
+					name: "detail"
+				}
+			]
+			default_context: "card"
+			fields: [
+				{
+					from: "affiliation"
+					name: "affiliation"
+				}
+				{
+					from: "bio"
+					name: "bio"
+				}
+				{
+					from: "captain_user_id"
+					name: "captain_user_id"
+				}
+				{
+					from: "created_at"
+					name: "created_at"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "member_count"
+					name: "member_count"
+				}
+				{
+					embed: {
+						from: "TeamMember"
+						limit: 16
+						sort: {
+							by: "id"
+							order: "Asc"
+						}
+						where: {
+							team_id: "$id"
+						}
+					}
+					name: "members"
+				}
+				{
+					from: "name"
+					name: "name"
+				}
+				{
+					from: "tag"
+					name: "tag"
+				}
+				{
+					from: "total_solves"
+					name: "total_solves"
+				}
+				{
+					from: "updated_at"
+					name: "updated_at"
+				}
+				{
+					exists: {
+						from: "TeamMember"
+						where: {
+							team_id: "$id"
+							user_id: "$user.id"
+						}
+					}
+					name: "viewer_is_member"
+				}
+			]
+		}
+		api_name: "teams"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 120
+					}
+				}
+				generated: "None"
+				id: false
+				name: "affiliation"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 500
+					}
+				}
+				generated: "None"
+				id: false
+				name: "bio"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "captain_user_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						min: 0
+					}
+				}
+				generated: "None"
+				id: false
+				name: "member_count"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "name"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: true
+			}
+			{
+				garde: {
+					length: {
+						max: 12
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "tag"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						min: 0
+					}
+				}
+				generated: "None"
+				id: false
+				name: "total_solves"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["captain_user_id"]
+				unique: false
+			}
+		]
+		list: {
+			default_limit: 50
+			max_limit: 200
+		}
+		name: "Team"
+		policies: {
+			admin_bypass: true
+			create: "captain_user_id=user.id"
+			delete: "captain_user_id=user.id"
+			update: "captain_user_id=user.id"
+		}
+		roles: {
+			create: "user"
+			delete: "user"
+			update: "user"
+		}
+		table: "ctf_team"
+		use: ["Timestamps"]
+	}
+	{
+		api_name: "team-invites"
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "captain_user_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+						min: 6
+					}
+				}
+				generated: "None"
+				id: false
+				name: "code"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "team_id"
+				nullable: false
+				relation: {
+					nested_route: false
+					on_delete: "Cascade"
+					references: "ctf_team.id"
+				}
+				type: "I64"
+				unique: true
+			}
+		]
+		indexes: [
+			{
+				fields: ["captain_user_id"]
+				unique: false
+			}
+			{
+				fields: ["code"]
+				unique: false
+			}
+		]
+		name: "TeamInvite"
+		policies: {
+			admin_bypass: true
+			create: {
+				assign: ["captain_user_id=user.id"]
+				require: {
+					exists: {
+						resource: "Team"
+						where: [
+							{
+								equals: "input.team_id"
+								field: "id"
+								is_not_null: false
+								is_null: false
+							}
+							"captain_user_id=user.id"
+						]
+					}
+				}
+			}
+			delete: "captain_user_id=user.id"
+			read: {
+				any_of: [
+					"captain_user_id=user.id"
+					{
+						exists: {
+							resource: "TeamMember"
+							where: [
+								{
+									equals_field: "team_id"
+									field: "team_id"
+									is_not_null: false
+									is_null: false
+								}
+								"user_id=user.id"
+							]
+						}
+					}
+				]
+			}
+			update: "captain_user_id=user.id"
+		}
+		roles: {
+			create: "user"
+			delete: "user"
+			read: "user"
+			update: "user"
+		}
+		table: "ctf_team_invite"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api: {
+			fields: [
+				{
+					from: "created_at"
+					name: "created_at"
+				}
+				{
+					from: "handle"
+					name: "handle"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "role"
+					name: "role"
+				}
+				{
+					from: "team_id"
+					name: "team_id"
+				}
+				{
+					from: "user_id"
+					name: "user_id"
+				}
+			]
+		}
+		api_name: "team-members"
+		fields: [
+			{
+				garde: {
+					length: {
+						max: 48
+						min: 2
+					}
+				}
+				generated: "None"
+				id: false
+				name: "handle"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+					}
+				}
+				generated: "None"
+				id: false
+				name: "join_code"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "role"
+				nullable: false
+				type: "TeamMemberRole"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "team_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_team.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "user_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["team_id", "user_id"]
+				unique: true
+			}
+			{
+				fields: ["user_id"]
+				unique: false
+			}
+		]
+		name: "TeamMember"
+		on_create: [
+			{
+				action: "Increment"
+				field: "member_count"
+				target: "Team"
+				target_id_field: "team_id"
+			}
+		]
+		on_delete: [
+			{
+				action: "Decrement"
+				field: "member_count"
+				target: "Team"
+				target_id_field: "team_id"
+			}
+		]
+		policies: {
+			admin_bypass: true
+			create: {
+				assign: ["user_id=user.id"]
+				require: {
+					any_of: [
+						{
+							exists: {
+								resource: "Team"
+								where: [
+									{
+										equals: "input.team_id"
+										field: "id"
+										is_not_null: false
+										is_null: false
+									}
+									"captain_user_id=user.id"
+								]
+							}
+						}
+						{
+							exists: {
+								resource: "TeamInvite"
+								where: [
+									{
+										equals: "input.team_id"
+										field: "team_id"
+										is_not_null: false
+										is_null: false
+									}
+									{
+										equals: "input.join_code"
+										field: "code"
+										is_not_null: false
+										is_null: false
+									}
+								]
+							}
+						}
+					]
+				}
+			}
+			delete: {
+				any_of: [
+					"user_id=user.id"
+					{
+						exists: {
+							resource: "Team"
+							where: [
+								{
+									equals_field: "team_id"
+									field: "id"
+									is_not_null: false
+									is_null: false
+								}
+								"captain_user_id=user.id"
+							]
+						}
+					}
+				]
+			}
+		}
+		roles: {
+			create: "user"
+			delete: "user"
+		}
+		table: "ctf_team_member"
+		use: ["Timestamps"]
+	}
+]
+runtime: {
+	compression: {
+		enabled: true
+		static_precompressed: false
+	}
+}
+security: {
+	auth: {
+		access_token_ttl_seconds: 7200
+		admin_dashboard: {
+			path: "/account/admin"
+			title: "FlagForge Auth Admin"
+		}
+		audience: "flagforge_ctf_players"
+		issuer: "flagforge_ctf"
+		portal: {
+			path: "/account"
+			title: "FlagForge Account"
+		}
+		require_email_verification: false
+	}
+	cors: {
+		allow_credentials: true
+		allow_headers: ["authorization", "content-type", "accept", "x-csrf-token"]
+		allow_methods: [
+			"GET"
+			"POST"
+			"PUT"
+			"PATCH"
+			"DELETE"
+			"OPTIONS"
+			"HEAD"
+		]
+		expose_headers: ["content-length", "content-type"]
+		max_age_seconds: 86400
+		origins_env: "CORS_ALLOWED_ORIGINS"
+	}
+	headers: {
+		content_security_policy: "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+		content_type_options: true
+		frame_options: "Deny"
+		permissions_policy: "camera=(), microphone=(), geolocation=()"
+		referrer_policy: "StrictOriginWhenCrossOrigin"
+	}
+	rate_limits: {
+		login: {
+			requests: 20
+			window_seconds: 300
+		}
+		register: {
+			requests: 10
+			window_seconds: 3600
+		}
+	}
+	requests: {
+		json_max_bytes: 1048576
+	}
+}
+static: {
+	mounts: [
+		{
+			cache: "NoStore"
+			dir: "public"
+			mode: "Spa"
+			mount: "/"
+		}
+	]
+}
