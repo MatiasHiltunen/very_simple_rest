@@ -208,6 +208,8 @@ pub fn parse_derive_input(input: DeriveInput) -> syn::Result<ResourceSpec> {
         many_to_many: Vec::new(),
         actions: Vec::new(),
         audit: None,
+        on_create: Vec::new(),
+        on_delete: Vec::new(),
         computed_fields: Vec::new(),
         fields: parsed_fields,
         write_style: WriteModelStyle::ExistingStructWithDtos,

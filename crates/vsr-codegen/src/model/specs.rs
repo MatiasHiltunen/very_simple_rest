@@ -17,11 +17,12 @@ use vsr_runtime::storage::StorageConfig;
 use vsr_runtime::tls::TlsConfig;
 
 pub use vsr_runtime::model::{
-    ComputedFieldPart, ComputedFieldSpec, EnumSpec, IndexSpec, ManyToManySpec, ReferentialAction,
+    ComputedFieldPart, ComputedFieldSpec, EnumSpec, IndexSpec, LifecycleHookAction,
+    LifecycleHookConditionSpec, LifecycleHookConditionValue, ManyToManySpec, ReferentialAction,
     RelationSpec, ResourceActionAssignmentSpec, ResourceActionBehaviorSpec,
     ResourceActionInputFieldSpec, ResourceActionMethod, ResourceActionSpec, ResourceActionTarget,
     ResourceActionValueSpec, ResourceAuditActionSelection, ResourceAuditConfig,
-    ResponseContextSpec,
+    ResourceLifecycleHookSpec, ResponseContextSpec,
 };
 
 use super::policies::RowPolicies;
@@ -93,6 +94,8 @@ pub struct ResourceSpec {
     pub many_to_many: Vec<ManyToManySpec>,
     pub actions: Vec<ResourceActionSpec>,
     pub audit: Option<ResourceAuditConfig>,
+    pub on_create: Vec<ResourceLifecycleHookSpec>,
+    pub on_delete: Vec<ResourceLifecycleHookSpec>,
     pub computed_fields: Vec<ComputedFieldSpec>,
     pub fields: Vec<FieldSpec>,
     pub write_style: WriteModelStyle,
@@ -233,6 +236,8 @@ impl std::fmt::Debug for ResourceSpec {
             .field("many_to_many", &self.many_to_many)
             .field("actions", &self.actions)
             .field("audit", &self.audit)
+            .field("on_create", &self.on_create)
+            .field("on_delete", &self.on_delete)
             .field("computed_fields", &self.computed_fields)
             .field("fields", &self.fields)
             .field("write_style", &self.write_style)

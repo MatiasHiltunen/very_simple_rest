@@ -403,10 +403,103 @@ pub struct ComputedFieldSpec {
     pub parts: Vec<ComputedFieldPart>,
 }
 
+/// Counter mutation performed by a declarative lifecycle hook.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+pub enum LifecycleHookAction {
+    /// Atomically increment the target integer field.
+    Increment,
+    /// Atomically decrement the target integer field, clamping at zero.
+    Decrement,
+}
+
+impl LifecycleHookAction {
+    /// Parse an action from its service-schema spelling.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "increment" => Some(Self::Increment),
+            "decrement" => Some(Self::Decrement),
+            _ => None,
+        }
+    }
+}
+
+/// Scalar literal value used in a lifecycle hook `when` equality guard.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LifecycleHookConditionValue {
+    /// String or enum variant value.
+    String(String),
+    /// Signed integer value.
+    Integer(i64),
+    /// Boolean value.
+    Bool(bool),
+}
+
+/// Equality guard evaluated against a field on the triggering row.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LifecycleHookConditionSpec {
+    /// Internal field name on the source resource.
+    pub field: String,
+    /// Required literal value.
+    pub value: LifecycleHookConditionValue,
+}
+
+/// Declarative transactional side effect executed after a resource create or delete.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResourceLifecycleHookSpec {
+    /// Target resource name as declared in the schema.
+    pub target_resource: String,
+    /// Resolved SQL table name of the target resource.
+    pub target_table: String,
+    /// Resolved SQL primary-key column name of the target resource.
+    pub target_id_column: String,
+    /// Internal field name on the source resource holding the target row ID.
+    pub target_id_field: String,
+    /// Optional equality guards evaluated on the source row before running the hook.
+    pub when: Vec<LifecycleHookConditionSpec>,
+    /// Counter operation to perform on `field`.
+    pub action: LifecycleHookAction,
+    /// Target integer field/column name on `target_table`.
+    pub field: String,
+    /// Positive delta applied by `action` (defaults to `1`).
+    pub by: i64,
+}
+
+impl ResourceLifecycleHookSpec {
+    /// Build the portable SQL `UPDATE` statement for this hook on `db`.
+    ///
+    /// For `Increment`, bind parameters are `[by, target_id]`.
+    /// For `Decrement`, bind parameters are `[by, by, target_id]` (clamping at `0`).
+    pub fn counter_update_sql(&self, db: DbBackend) -> String {
+        match self.action {
+            LifecycleHookAction::Increment => format!(
+                "UPDATE {} SET {} = COALESCE({}, 0) + {} WHERE {} = {}",
+                self.target_table,
+                self.field,
+                self.field,
+                db.placeholder(1),
+                self.target_id_column,
+                db.placeholder(2),
+            ),
+            LifecycleHookAction::Decrement => format!(
+                "UPDATE {} SET {} = CASE WHEN COALESCE({}, 0) > {} THEN COALESCE({}, 0) - {} ELSE 0 END WHERE {} = {}",
+                self.target_table,
+                self.field,
+                self.field,
+                db.placeholder(1),
+                self.field,
+                db.placeholder(2),
+                self.target_id_column,
+                db.placeholder(3),
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DbBackend, GeneratedTemporalKind, ResourceAuditActionSelection, ResourceAuditConfig,
+        DbBackend, GeneratedTemporalKind, LifecycleHookAction, ResourceAuditActionSelection,
+        ResourceAuditConfig, ResourceLifecycleHookSpec,
     };
 
     #[test]
@@ -434,5 +527,33 @@ mod tests {
         assert!(audit.audits_update());
         assert!(audit.audits_action("publish"));
         assert!(!audit.audits_action("archive"));
+
+        let increment = ResourceLifecycleHookSpec {
+            target_resource: "Topic".into(),
+            target_table: "topic".into(),
+            target_id_column: "id".into(),
+            target_id_field: "topic_id".into(),
+            when: Vec::new(),
+            action: LifecycleHookAction::Increment,
+            field: "upvote_count".into(),
+            by: 1,
+        };
+        assert_eq!(
+            increment.counter_update_sql(DbBackend::Sqlite),
+            "UPDATE topic SET upvote_count = COALESCE(upvote_count, 0) + ? WHERE id = ?"
+        );
+        assert_eq!(
+            increment.counter_update_sql(DbBackend::Postgres),
+            "UPDATE topic SET upvote_count = COALESCE(upvote_count, 0) + $1 WHERE id = $2"
+        );
+
+        let decrement = ResourceLifecycleHookSpec {
+            action: LifecycleHookAction::Decrement,
+            ..increment
+        };
+        assert_eq!(
+            decrement.counter_update_sql(DbBackend::Postgres),
+            "UPDATE topic SET upvote_count = CASE WHEN COALESCE(upvote_count, 0) > $1 THEN COALESCE(upvote_count, 0) - $2 ELSE 0 END WHERE id = $3"
+        );
     }
 }

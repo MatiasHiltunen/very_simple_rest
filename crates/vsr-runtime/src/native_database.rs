@@ -11,7 +11,7 @@ use crate::{
     native_mutation::MutationStatement,
     native_read::{ReadExecutor, ReadStatement, unfiltered_item_statement},
     native_resource::{RuntimeBoundValue, RuntimeResource},
-    native_sqlx::row_to_json,
+    native_sqlx::{row_to_internal_json, row_to_json},
     typed_read::{TypedItemReadExecutor, TypedReadExecutor, TypedReadQuery},
 };
 
@@ -65,6 +65,26 @@ pub async fn fetch_native_row<E: DbExecutor + Sync + ?Sized>(
     id: i64,
 ) -> Result<Option<Value>, String> {
     fetch_optional(resource, executor, &unfiltered_item_statement(resource, id)).await
+}
+
+/// Fetch an unfiltered row snapshot keyed by internal field names, including hidden fields.
+pub async fn fetch_native_internal_row<E: DbExecutor + Sync + ?Sized>(
+    resource: &RuntimeResource,
+    executor: &E,
+    id: i64,
+) -> Result<Option<Value>, String> {
+    let statement = unfiltered_item_statement(resource, id);
+    let mut request = query(&statement.sql);
+    for bind in &statement.binds {
+        request = bind_query(request, bind);
+    }
+    let row = request
+        .fetch_optional(executor)
+        .await
+        .map_err(|error| error.to_string())?;
+    row.map(|row| row_to_internal_json(resource, &row))
+        .transpose()
+        .map_err(|error| error.to_string())
 }
 
 /// Execute a mutation or audit statement and return its affected rows.
@@ -224,6 +244,14 @@ impl AuditTransaction for DbTransaction {
         record_id: i64,
     ) -> Result<Option<Value>, String> {
         fetch_native_row(resource, self, record_id).await
+    }
+
+    async fn internal_snapshot(
+        &self,
+        resource: &RuntimeResource,
+        record_id: i64,
+    ) -> Result<Option<Value>, String> {
+        fetch_native_internal_row(resource, self, record_id).await
     }
 
     async fn execute(&self, statement: &MutationStatement) -> Result<u64, String> {
@@ -642,6 +670,8 @@ mod tests {
                 delete: true,
                 actions: None,
             }),
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             is_audit_sink: false,
             read_requires_auth: false,
             create_requires_auth: true,

@@ -1227,7 +1227,37 @@ pub(super) fn resource_impl_tokens(
         quote!(None)
     };
 
-    let create_body = if let Some(event_kind) = create_audit_event_kind {
+    let has_create_hooks = !resource.on_create.is_empty();
+    let run_create_hooks_tokens = if has_create_hooks {
+        quote! {
+            if let Err(response) = Self::run_on_create_hooks(&tx, &after).await {
+                let _ = tx.rollback().await;
+                return response;
+            }
+        }
+    } else {
+        quote!()
+    };
+    let insert_create_audit_tokens = if let Some(ref event_kind) = create_audit_event_kind {
+        quote! {
+            if let Err(response) = Self::insert_audit_event(
+                &tx,
+                &user,
+                #event_kind,
+                created_id,
+                None,
+                Some(&after),
+            )
+            .await
+            {
+                let _ = tx.rollback().await;
+                return response;
+            }
+        }
+    } else {
+        quote!()
+    };
+    let create_body = if create_audit_event_kind.is_some() || has_create_hooks {
         match (resource.db, insert_fields.is_empty()) {
             (
                 super::super::model::DbBackend::Postgres | super::super::model::DbBackend::Sqlite,
@@ -1259,19 +1289,8 @@ pub(super) fn resource_impl_tokens(
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
                             };
-                            if let Err(response) = Self::insert_audit_event(
-                                &tx,
-                                &user,
-                                #event_kind,
-                                created_id,
-                                None,
-                                Some(&after),
-                            )
-                            .await
-                            {
-                                let _ = tx.rollback().await;
-                                return response;
-                            }
+                            #run_create_hooks_tokens
+                            #insert_create_audit_tokens
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
@@ -1319,19 +1338,8 @@ pub(super) fn resource_impl_tokens(
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
                             };
-                            if let Err(response) = Self::insert_audit_event(
-                                &tx,
-                                &user,
-                                #event_kind,
-                                created_id,
-                                None,
-                                Some(&after),
-                            )
-                            .await
-                            {
-                                let _ = tx.rollback().await;
-                                return response;
-                            }
+                            #run_create_hooks_tokens
+                            #insert_create_audit_tokens
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
@@ -1369,19 +1377,8 @@ pub(super) fn resource_impl_tokens(
                                         return #runtime_crate::core::errors::internal_error(error.to_string());
                                     }
                                 };
-                                if let Err(response) = Self::insert_audit_event(
-                                    &tx,
-                                    &user,
-                                    #event_kind,
-                                    created_id,
-                                    None,
-                                    Some(&after),
-                                )
-                                .await
-                                {
-                                    let _ = tx.rollback().await;
-                                    return response;
-                                }
+                                #run_create_hooks_tokens
+                                #insert_create_audit_tokens
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
@@ -1426,19 +1423,8 @@ pub(super) fn resource_impl_tokens(
                                         return #runtime_crate::core::errors::internal_error(error.to_string());
                                     }
                                 };
-                                if let Err(response) = Self::insert_audit_event(
-                                    &tx,
-                                    &user,
-                                    #event_kind,
-                                    created_id,
-                                    None,
-                                    Some(&after),
-                                )
-                                .await
-                                {
-                                    let _ = tx.rollback().await;
-                                    return response;
-                                }
+                                #run_create_hooks_tokens
+                                #insert_create_audit_tokens
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
@@ -1965,7 +1951,37 @@ pub(super) fn resource_impl_tokens(
         }
     };
 
-    let delete_body = if let Some(event_kind) = delete_audit_event_kind {
+    let has_delete_hooks = !resource.on_delete.is_empty();
+    let run_delete_hooks_tokens = if has_delete_hooks {
+        quote! {
+            if let Err(response) = Self::run_on_delete_hooks(&tx, &before).await {
+                let _ = tx.rollback().await;
+                return response;
+            }
+        }
+    } else {
+        quote!()
+    };
+    let insert_delete_audit_tokens = if let Some(ref event_kind) = delete_audit_event_kind {
+        quote! {
+            if let Err(response) = Self::insert_audit_event(
+                &tx,
+                &user,
+                #event_kind,
+                id,
+                Some(&before),
+                None,
+            )
+            .await
+            {
+                let _ = tx.rollback().await;
+                return response;
+            }
+        }
+    } else {
+        quote!()
+    };
+    let delete_body = if delete_audit_event_kind.is_some() || has_delete_hooks {
         if !resource.policies.has_delete_filters() {
             let id_placeholder = resource.db.placeholder(1);
             quote! {
@@ -1998,19 +2014,8 @@ pub(super) fn resource_impl_tokens(
                         #runtime_crate::core::errors::not_found("Not found")
                     }
                     Ok(_) => {
-                        if let Err(response) = Self::insert_audit_event(
-                            &tx,
-                            &user,
-                            #event_kind,
-                            id,
-                            Some(&before),
-                            None,
-                        )
-                        .await
-                        {
-                            let _ = tx.rollback().await;
-                            return response;
-                        }
+                        #run_delete_hooks_tokens
+                        #insert_delete_audit_tokens
                         if let Err(error) = tx.commit().await {
                             return #runtime_crate::core::errors::internal_error(error.to_string());
                         }
@@ -2070,19 +2075,8 @@ pub(super) fn resource_impl_tokens(
                                     #runtime_crate::core::errors::not_found("Not found")
                                 }
                                 Ok(_) => {
-                                    if let Err(response) = Self::insert_audit_event(
-                                        &tx,
-                                        &user,
-                                        #event_kind,
-                                        id,
-                                        Some(&before),
-                                        None,
-                                    )
-                                    .await
-                                    {
-                                        let _ = tx.rollback().await;
-                                        return response;
-                                    }
+                                    #run_delete_hooks_tokens
+                                    #insert_delete_audit_tokens
                                     if let Err(error) = tx.commit().await {
                                         return #runtime_crate::core::errors::internal_error(error.to_string());
                                     }
@@ -2146,19 +2140,8 @@ pub(super) fn resource_impl_tokens(
                                         );
                                     }
                                 };
-                                if let Err(response) = Self::insert_audit_event(
-                                    &tx,
-                                    &user,
-                                    #event_kind,
-                                    id,
-                                    Some(&before),
-                                    None,
-                                )
-                                .await
-                                {
-                                    let _ = tx.rollback().await;
-                                    return response;
-                                }
+                                #run_delete_hooks_tokens
+                                #insert_delete_audit_tokens
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
@@ -2205,19 +2188,8 @@ pub(super) fn resource_impl_tokens(
                                 #runtime_crate::core::errors::not_found("Not found")
                             }
                             Ok(_) => {
-                                if let Err(response) = Self::insert_audit_event(
-                                    &tx,
-                                    &user,
-                                    #event_kind,
-                                    id,
-                                    Some(&before),
-                                    None,
-                                )
-                                .await
-                                {
-                                    let _ = tx.rollback().await;
-                                    return response;
-                                }
+                                #run_delete_hooks_tokens
+                                #insert_delete_audit_tokens
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }

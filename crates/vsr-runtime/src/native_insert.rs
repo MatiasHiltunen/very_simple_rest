@@ -117,6 +117,8 @@ mod tests {
             update_field_names: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             is_audit_sink: false,
             read_requires_auth: false,
             create_requires_auth: true,

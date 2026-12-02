@@ -40,7 +40,7 @@ use vsr_runtime::http::native_actix::{
     workers_from_env,
 };
 use vsr_runtime::model::{self, DbBackend, StructuredScalarKind};
-use vsr_runtime::native_audit::{AuditActor, AuditedMutation};
+use vsr_runtime::native_audit::{AuditActor, TransactionalMutation};
 use vsr_runtime::native_database::{bind_scalar_query, execute_native_statement, fetch_native_row};
 use vsr_runtime::native_list::{ListPlanError, ListScope};
 use vsr_runtime::native_mutation::{
@@ -706,6 +706,8 @@ fn lower_dynamic_resource(
         update_field_names,
         actions,
         audit,
+        on_create: spec.on_create.clone(),
+        on_delete: spec.on_delete.clone(),
         is_audit_sink,
         hybrid,
         nested_relations,
@@ -1755,19 +1757,19 @@ async fn create_handler(
         Err(response) => return response,
     }
 
-    let created_id = if let Some(event_kind) = resource
+    let create_audit_event_kind = resource
         .audit
         .as_ref()
-        .and_then(DynamicAuditConfig::create_event_kind)
-    {
-        match vsr_runtime::native_audit::execute_audited_insert(
+        .and_then(DynamicAuditConfig::create_event_kind);
+    let created_id = if create_audit_event_kind.is_some() || !resource.on_create.is_empty() {
+        match vsr_runtime::native_audit::execute_transactional_insert(
             &resource,
             &prepared,
             &AuditActor {
                 user_id: effective_user.id,
                 roles: &effective_user.roles,
             },
-            event_kind,
+            create_audit_event_kind,
             &state.pool,
         )
         .await
@@ -1888,17 +1890,19 @@ impl MutationExecutor for NativeMutationExecutor<'_> {
         action: MutationAction,
         statement: &MutationStatement,
     ) -> Result<u64, String> {
-        let Some(event_kind) = self.event_kind else {
+        let needs_tx = self.event_kind.is_some()
+            || (action == MutationAction::Delete && !self.resource.on_delete.is_empty());
+        if !needs_tx {
             return execute_native_statement(&self.state.pool, statement).await;
-        };
-        vsr_runtime::native_audit::execute_audited_mutation(
-            &AuditedMutation {
+        }
+        vsr_runtime::native_audit::execute_transactional_mutation(
+            &TransactionalMutation {
                 resource: self.resource,
                 actor: AuditActor {
                     user_id: self.user.id,
                     roles: &self.user.roles,
                 },
-                event_kind,
+                event_kind: self.event_kind,
                 record_id: self.record_id,
                 action,
                 statement,
@@ -5656,5 +5660,191 @@ mod tests {
         assert!(!uploads_dir.join("assets/logo.txt").exists());
 
         let _ = fs::remove_dir_all(&uploads_dir);
+    }
+
+    #[actix_web::test]
+    async fn native_serve_lifecycle_hooks_increment_and_decrement_atomically() {
+        let _guard = env_lock().lock().unwrap_or_else(|error| error.into_inner());
+        unsafe {
+            std::env::set_var("JWT_SECRET", TEST_JWT_SECRET);
+            std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
+        }
+
+        let (dynamic_service, state) = build_test_state("lifecycle_hooks_api.eon", false).await;
+        let app = test::init_service(
+            App::new().service(build_api_scope(dynamic_service.clone(), state.clone())),
+        )
+        .await;
+
+        let alice_token = issue_token(10, &["user"]);
+        let bob_token = issue_token(20, &["user"]);
+
+        let create_topic = test::TestRequest::post()
+            .uri("/api/topic")
+            .insert_header(("Authorization", format!("Bearer {alice_token}")))
+            .set_json(json!({
+                "title": "Nordic Bridge",
+                "upvote_count": 0,
+                "bookmark_count": 0
+            }))
+            .to_request();
+        let topic_res = test::call_service(&app, create_topic).await;
+        assert_eq!(topic_res.status(), StatusCode::CREATED);
+        let topic: Value = test::read_body_json(topic_res).await;
+        let topic_id = topic["id"].as_i64().expect("created topic should have id");
+        assert_eq!(topic["upvote_count"], 0);
+        assert_eq!(topic["bookmark_count"], 0);
+
+        // 1. POST upvote increments upvote_count by 1.
+        let upvote_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/topic_engagement")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .set_json(json!({ "topic_id": topic_id, "engagement_type": "upvote" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(upvote_res.status(), StatusCode::CREATED);
+        let upvote: Value = test::read_body_json(upvote_res).await;
+        let upvote_id = upvote["id"].as_i64().expect("upvote id");
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 1);
+        assert_eq!(topic["bookmark_count"], 0);
+
+        // 2. Duplicate upvote hits UNIQUE constraint and rolls back without incrementing.
+        let dup_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/topic_engagement")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .set_json(json!({ "topic_id": topic_id, "engagement_type": "upvote" }))
+                .to_request(),
+        )
+        .await;
+        assert!(!dup_res.status().is_success());
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 1);
+
+        // 3. POST bookmark increments bookmark_count by 2.
+        let bookmark_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/topic_engagement")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .set_json(json!({ "topic_id": topic_id, "engagement_type": "bookmark" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(bookmark_res.status(), StatusCode::CREATED);
+        let bookmark: Value = test::read_body_json(bookmark_res).await;
+        let bookmark_id = bookmark["id"].as_i64().expect("bookmark id");
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 1);
+        assert_eq!(topic["bookmark_count"], 2);
+
+        // 4. Non-owner DELETE returns 404 and does not decrement.
+        let non_owner_res = test::call_service(
+            &app,
+            test::TestRequest::delete()
+                .uri(&format!("/api/topic_engagement/{upvote_id}"))
+                .insert_header(("Authorization", format!("Bearer {bob_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(non_owner_res.status(), StatusCode::NOT_FOUND);
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 1);
+
+        // 5. Owner DELETE decrements upvote_count to 0; repeat DELETE returns 404 without underflow.
+        let delete_res = test::call_service(
+            &app,
+            test::TestRequest::delete()
+                .uri(&format!("/api/topic_engagement/{upvote_id}"))
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(delete_res.status(), StatusCode::OK);
+
+        let repeat_delete_res = test::call_service(
+            &app,
+            test::TestRequest::delete()
+                .uri(&format!("/api/topic_engagement/{upvote_id}"))
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(repeat_delete_res.status(), StatusCode::NOT_FOUND);
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 0);
+        assert_eq!(topic["bookmark_count"], 2);
+
+        // 6. Clamp check via custom DeleteResource action (`by: 2` from 1 -> 0).
+        query("UPDATE topic SET bookmark_count = 1 WHERE id = ?")
+            .bind(topic_id)
+            .execute(&state.pool)
+            .await
+            .expect("manual counter adjustment should succeed");
+        let remove_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri(&format!("/api/topic_engagement/{bookmark_id}/remove"))
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(remove_res.status(), StatusCode::OK);
+
+        let topic_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{topic_id}"))
+                .to_request(),
+        )
+        .await;
+        let topic: Value = test::read_body_json(topic_res).await;
+        assert_eq!(topic["upvote_count"], 0);
+        assert_eq!(topic["bookmark_count"], 0);
     }
 }

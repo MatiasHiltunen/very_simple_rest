@@ -310,6 +310,8 @@ fn parses_datetime_scalar_as_typed_datetime_field() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -372,6 +374,8 @@ fn parses_portable_scalar_types_as_typed_fields() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -495,6 +499,8 @@ fn parses_json_scalar_types_as_typed_fields() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -598,6 +604,8 @@ fn parses_list_fields_with_scalar_item_types() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -695,6 +703,8 @@ fn parses_typed_object_fields_with_nested_shapes() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -2140,6 +2150,8 @@ fn rejects_invalid_table_identifier_from_eon() {
             many_to_many: Vec::new(),
             actions: Vec::new(),
             audit: None,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             fields: vec![
                 FieldDocument {
                     name: "id".to_owned(),
@@ -5210,4 +5222,208 @@ fn rejects_invalid_public_create_and_value_or_null_combinations() {
     assert!(err
         .to_string()
         .contains("cannot use `access.create = public` with required create assignment"));
+}
+
+#[test]
+fn parses_on_create_and_on_delete_lifecycle_hooks_from_eon() {
+    let document = parse_document(
+        r#"
+        enums: {
+            EngagementType: ["upvote", "bookmark"]
+        }
+        resources: {
+            Topic: {
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    title: String
+                    upvote_count: I64
+                    bookmark_count: I32
+                }
+            }
+            TopicEngagement: {
+                on_create: [
+                    {
+                        target: "Topic"
+                        target_id_field: "topic_id"
+                        when: { engagement_type: "upvote" }
+                        action: Increment
+                        field: "upvote_count"
+                    }
+                    {
+                        target: "topic"
+                        target_id_field: "topic_id"
+                        when: { engagement_type: "bookmark", active: true }
+                        action: "Increment"
+                        field: "bookmark_count"
+                        by: 3
+                    }
+                ]
+                on_delete: [
+                    {
+                        target: "Topic"
+                        target_id_field: "topic_id"
+                        when: { engagement_type: "upvote" }
+                        action: Decrement
+                        field: "upvote_count"
+                    }
+                ]
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    topic_id: I64
+                    engagement_type: EngagementType
+                    active: Bool
+                }
+            }
+        }
+        "#,
+    );
+
+    let enums = build_enums(document.enums).expect("enums should build");
+    let resources = build_resources_with_enums(document.db, document.resources, &enums)
+        .expect("lifecycle hooks should parse and validate");
+    let engagement = resources
+        .iter()
+        .find(|resource| resource.struct_ident == "TopicEngagement")
+        .expect("TopicEngagement resource should exist");
+
+    assert_eq!(engagement.on_create.len(), 2);
+    assert_eq!(engagement.on_create[0].target_resource, "Topic");
+    assert_eq!(engagement.on_create[0].target_table, "topic");
+    assert_eq!(engagement.on_create[0].target_id_column, "id");
+    assert_eq!(engagement.on_create[0].target_id_field, "topic_id");
+    assert_eq!(engagement.on_create[0].field, "upvote_count");
+    assert_eq!(engagement.on_create[0].by, 1);
+    assert_eq!(
+        engagement.on_create[0].action,
+        super::super::model::LifecycleHookAction::Increment
+    );
+    assert_eq!(engagement.on_create[1].by, 3);
+    assert_eq!(engagement.on_create[1].when.len(), 2);
+
+    assert_eq!(engagement.on_delete.len(), 1);
+    assert_eq!(
+        engagement.on_delete[0].action,
+        super::super::model::LifecycleHookAction::Decrement
+    );
+}
+
+#[test]
+fn rejects_invalid_lifecycle_hook_configurations() {
+    let cases = [
+        (
+            "unknown target",
+            r#"
+            resources: {
+                Vote: {
+                    on_create: [{ target: "Missing", target_id_field: "topic_id", action: Increment, field: "count" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64 }
+                }
+            }
+            "#,
+            "unknown resource `Missing`",
+        ),
+        (
+            "non-integer target_id_field",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "slug", action: Increment, field: "count" }]
+                    fields: { id: { type: I64, id: true }, slug: String }
+                }
+            }
+            "#,
+            "must be an integer field",
+        ),
+        (
+            "non-integer target counter field",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, title: String } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "topic_id", action: Increment, field: "title" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64 }
+                }
+            }
+            "#,
+            "must be an integer counter field",
+        ),
+        (
+            "mutating primary key",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "topic_id", action: Increment, field: "id" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64 }
+                }
+            }
+            "#,
+            "cannot mutate primary key field",
+        ),
+        (
+            "non-positive by",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "topic_id", action: Increment, field: "count", by: 0 }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64 }
+                }
+            }
+            "#,
+            "must use a positive `by` delta",
+        ),
+        (
+            "invalid enum variant in when",
+            r#"
+            enums: { Kind: ["upvote", "bookmark"] }
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "topic_id", when: { kind: "downvote" }, action: Increment, field: "count" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64, kind: Kind }
+                }
+            }
+            "#,
+            "is not a valid variant of enum field `kind`",
+        ),
+        (
+            "mismatched when literal type",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_delete: [{ target: "Topic", target_id_field: "topic_id", when: { active: "yes" }, action: Decrement, field: "count" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64, active: Bool }
+                }
+            }
+            "#,
+            "must use a boolean literal",
+        ),
+        (
+            "unsupported action",
+            r#"
+            resources: {
+                Topic: { fields: { id: { type: I64, id: true }, count: I64 } }
+                Vote: {
+                    on_create: [{ target: "Topic", target_id_field: "topic_id", action: "Multiply", field: "count" }]
+                    fields: { id: { type: I64, id: true }, topic_id: I64 }
+                }
+            }
+            "#,
+            "unsupported action `Multiply`",
+        ),
+    ];
+
+    for (label, source, expected_error) in cases {
+        let document = parse_document(source);
+        let enums = build_enums(document.enums).expect("enums should build");
+        let err = build_resources_with_enums(document.db, document.resources, &enums)
+            .expect_err(label);
+        assert!(
+            err.to_string().contains(expected_error),
+            "case `{label}` expected `{expected_error}`, got `{err}`"
+        );
+    }
 }

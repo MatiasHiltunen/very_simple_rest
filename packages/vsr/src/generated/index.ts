@@ -65,6 +65,8 @@ export type * from './HeaderSecurityDocument';
 export type * from './HstsDocument';
 export type * from './IndexDocument';
 export type * from './LegacyRowPolicyDocument';
+export type * from './LifecycleHookActionDocument';
+export type * from './LifecycleHookDocument';
 export type * from './ListConfigDocument';
 export type * from './LoggingDocument';
 export type * from './ManyToManyDocument';

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::de::{self, Deserializer, Error as _, MapAccess, Visitor};
 use serde_json::Value as JsonValue;
 
-use super::super::model::{DbBackend, GeneratedValue, RoleRequirements};
+use super::super::model::{DbBackend, GeneratedValue, LifecycleHookAction, RoleRequirements};
 // These serde helpers are defined in policy_parsing (a sibling module) because
 // they were part of the original policy-parsing block in eon_parser.rs.
 use super::policy_parsing::{default_admin_bypass, deserialize_create_policies_document};
@@ -702,8 +702,32 @@ pub(super) struct ResourceDocument {
     pub(super) actions: Vec<ResourceActionDocument>,
     #[serde(default)]
     pub(super) audit: Option<ResourceAuditDocument>,
+    #[serde(default)]
+    pub(super) on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub(super) on_delete: Vec<LifecycleHookDocument>,
     #[serde(deserialize_with = "deserialize_field_documents")]
     pub(super) fields: Vec<FieldDocument>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub(super) enum LifecycleHookActionDocument {
+    Action(LifecycleHookAction),
+    Raw(String),
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LifecycleHookDocument {
+    pub(super) target: String,
+    pub(super) target_id_field: String,
+    #[serde(default)]
+    pub(super) when: BTreeMap<String, PolicyComparisonValueDocument>,
+    pub(super) action: LifecycleHookActionDocument,
+    pub(super) field: String,
+    #[serde(default)]
+    pub(super) by: Option<i64>,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -1155,6 +1179,10 @@ pub(super) struct ResourceMapValueDocument {
     pub(super) actions: Vec<ResourceActionDocument>,
     #[serde(default)]
     pub(super) audit: Option<ResourceAuditDocument>,
+    #[serde(default)]
+    pub(super) on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub(super) on_delete: Vec<LifecycleHookDocument>,
     #[serde(deserialize_with = "deserialize_field_documents")]
     pub(super) fields: Vec<FieldDocument>,
 }
@@ -1361,6 +1389,8 @@ impl ResourceMapValueDocument {
             many_to_many: self.many_to_many,
             actions: self.actions,
             audit: self.audit,
+            on_create: self.on_create,
+            on_delete: self.on_delete,
             fields: self.fields,
         })
     }

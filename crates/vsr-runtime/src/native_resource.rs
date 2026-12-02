@@ -8,7 +8,9 @@ use crate::{
         policy::{PolicyValueSource, RowPolicies},
     },
     field::RuntimeField,
-    model::{ComputedFieldSpec, DbBackend, ResourceAuditActionSelection},
+    model::{
+        ComputedFieldSpec, DbBackend, ResourceAuditActionSelection, ResourceLifecycleHookSpec,
+    },
 };
 
 /// A resource lowered from a service definition for native request handling.
@@ -61,6 +63,10 @@ pub struct RuntimeResource {
     pub actions: Vec<RuntimeResourceAction>,
     /// Audit event settings.
     pub audit: Option<RuntimeAuditConfig>,
+    /// Transactional counter hooks executed after creating a row.
+    pub on_create: Vec<ResourceLifecycleHookSpec>,
+    /// Transactional counter hooks executed after deleting a row.
+    pub on_delete: Vec<ResourceLifecycleHookSpec>,
     /// Whether this resource itself receives audit records.
     pub is_audit_sink: bool,
     /// Whether collection reads require a principal.

@@ -17,19 +17,22 @@ use uuid::Uuid;
 
 use super::super::model::{
     DbBackend, EnumSpec, FieldSpec, FieldTransform, GeneratedValue, IndexSpec, LengthMode,
-    NumericBound, ResourceActionAssignmentSpec, ResourceActionBehaviorSpec,
-    ResourceActionInputFieldSpec, ResourceActionMethod, ResourceActionSpec, ResourceActionTarget,
-    ResourceActionValueSpec, ResourceAuditActionSelection, ResourceAuditConfig, ResourceSpec,
+    LifecycleHookAction, LifecycleHookConditionSpec, LifecycleHookConditionValue, NumericBound,
+    ResourceActionAssignmentSpec, ResourceActionBehaviorSpec, ResourceActionInputFieldSpec,
+    ResourceActionMethod, ResourceActionSpec, ResourceActionTarget, ResourceActionValueSpec,
+    ResourceAuditActionSelection, ResourceAuditConfig, ResourceLifecycleHookSpec, ResourceSpec,
     ResponseContextSpec, RowPolicies, WriteModelStyle, default_resource_module_ident,
-    infer_generated_value, infer_sql_type, is_json_array_type, is_json_object_type, is_json_type,
-    is_list_field, is_optional_type, is_typed_object_field, sanitize_struct_ident,
-    structured_scalar_kind, supports_declared_index, validate_field_transforms,
-    validate_field_validations, validate_list_config, validate_relations, validate_resource_access,
-    validate_resource_audit, validate_row_policies, validate_sql_identifier,
+    infer_generated_value, infer_sql_type, is_bool_type, is_integer_sql_type, is_json_array_type,
+    is_json_object_type, is_json_type, is_list_field, is_optional_type, is_typed_object_field,
+    policy_field_claim_type, sanitize_struct_ident, structured_scalar_kind,
+    supports_declared_index, validate_field_transforms, validate_field_validations,
+    validate_list_config, validate_relations, validate_resource_access, validate_resource_audit,
+    validate_row_policies, validate_sql_identifier,
 };
 use super::documents::{
     ApiFieldProjectionDocument, EnumDocument, FieldDocument, FieldTypeDocument, IndexDocument,
-    ManyToManyDocument, MixinDocument, ResourceActionAssignmentValueDocument,
+    LifecycleHookActionDocument, LifecycleHookDocument, ManyToManyDocument, MixinDocument,
+    PolicyComparisonValueDocument, ResourceActionAssignmentValueDocument,
     ResourceActionBehaviorDocument, ResourceActionDocument, ResourceAuditActionDocument,
     ResourceAuditDocument, ResourceDocument, ResponseContextDocument, ScalarType,
 };
@@ -239,6 +242,7 @@ pub(super) fn build_resources_with_enums(
     let mut seen_names = HashSet::new();
     let mut seen_api_names = HashSet::new();
     let mut pending_many_to_many = Vec::with_capacity(resources.len());
+    let mut pending_lifecycle_hooks = Vec::with_capacity(resources.len());
     let mut result = Vec::with_capacity(resources.len());
 
     for resource in resources {
@@ -488,6 +492,11 @@ pub(super) fn build_resources_with_enums(
             resource_actions,
         )?;
         pending_many_to_many.push((struct_name.clone(), resource_many_to_many));
+        pending_lifecycle_hooks.push((
+            struct_name.clone(),
+            resource.on_create,
+            resource.on_delete,
+        ));
 
         result.push(ResourceSpec {
             struct_ident: struct_ident.clone(),
@@ -509,6 +518,8 @@ pub(super) fn build_resources_with_enums(
             indexes,
             many_to_many: Vec::new(),
             actions,
+            on_create: Vec::new(),
+            on_delete: Vec::new(),
             computed_fields,
             fields,
             write_style: WriteModelStyle::GeneratedStructWithDtos,
@@ -526,6 +537,33 @@ pub(super) fn build_resources_with_enums(
 
     for (resource, many_to_many) in result.iter_mut().zip(resolved_many_to_many) {
         resource.many_to_many = many_to_many;
+    }
+
+    let resolved_lifecycle_hooks = result
+        .iter()
+        .zip(pending_lifecycle_hooks.iter())
+        .map(|(resource, (resource_name, on_create_docs, on_delete_docs))| {
+            let on_create = resolve_lifecycle_hook_specs(
+                resource,
+                resource_name.as_str(),
+                "on_create",
+                on_create_docs,
+                &result,
+            )?;
+            let on_delete = resolve_lifecycle_hook_specs(
+                resource,
+                resource_name.as_str(),
+                "on_delete",
+                on_delete_docs,
+                &result,
+            )?;
+            Ok((on_create, on_delete))
+        })
+        .collect::<syn::Result<Vec<_>>>()?;
+
+    for (resource, (on_create, on_delete)) in result.iter_mut().zip(resolved_lifecycle_hooks) {
+        resource.on_create = on_create;
+        resource.on_delete = on_delete;
     }
 
     for resource in &result {
@@ -731,6 +769,228 @@ pub(super) fn resolve_resource_selector<'a>(
                 format!("{context} references unknown resource `{selector}`"),
             )
         })
+}
+
+pub(super) fn resolve_lifecycle_hook_specs(
+    source_resource: &ResourceSpec,
+    source_resource_name: &str,
+    hook_kind: &str,
+    documents: &[LifecycleHookDocument],
+    resources: &[ResourceSpec],
+) -> syn::Result<Vec<ResourceLifecycleHookSpec>> {
+    let mut hooks = Vec::with_capacity(documents.len());
+
+    for (index, document) in documents.iter().enumerate() {
+        let context = format!("{hook_kind}[{index}] on resource `{source_resource_name}`");
+        let action = match &document.action {
+            LifecycleHookActionDocument::Action(action) => *action,
+            LifecycleHookActionDocument::Raw(raw) => {
+                LifecycleHookAction::parse(raw).ok_or_else(|| {
+                    syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} has unsupported action `{raw}`; expected `Increment` or `Decrement`"
+                        ),
+                    )
+                })?
+            }
+        };
+
+        let by = document.by.unwrap_or(1);
+        if by <= 0 {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!("{context} must use a positive `by` delta (got {by})"),
+            ));
+        }
+
+        let target_resource = resolve_resource_selector(
+            resources,
+            document.target.as_str(),
+            format!("{context} target").as_str(),
+        )?;
+
+        validate_sql_identifier(
+            document.target_id_field.as_str(),
+            Span::call_site(),
+            "lifecycle hook target_id_field",
+        )?;
+        let source_id_field = source_resource
+            .find_field(document.target_id_field.as_str())
+            .ok_or_else(|| {
+                syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} references unknown target_id_field `{}` on `{source_resource_name}`",
+                        document.target_id_field
+                    ),
+                )
+            })?;
+        if is_list_field(source_id_field)
+            || is_typed_object_field(source_id_field)
+            || is_bool_type(&source_id_field.ty)
+            || !is_integer_sql_type(&source_id_field.sql_type)
+        {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "{context} target_id_field `{}` on `{source_resource_name}` must be an integer field (`I32` or `I64`)",
+                    document.target_id_field
+                ),
+            ));
+        }
+
+        validate_sql_identifier(
+            document.field.as_str(),
+            Span::call_site(),
+            "lifecycle hook field",
+        )?;
+        let target_field = target_resource
+            .find_field(document.field.as_str())
+            .ok_or_else(|| {
+                syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} references unknown target field `{}` on `{}`",
+                        document.field, target_resource.struct_ident
+                    ),
+                )
+            })?;
+        if target_field.name() == target_resource.id_field {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "{context} cannot mutate primary key field `{}` on `{}`",
+                    document.field, target_resource.struct_ident
+                ),
+            ));
+        }
+        if target_field.generated != GeneratedValue::None {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "{context} cannot mutate generated field `{}` on `{}`",
+                    document.field, target_resource.struct_ident
+                ),
+            ));
+        }
+        if is_list_field(target_field)
+            || is_typed_object_field(target_field)
+            || is_bool_type(&target_field.ty)
+            || !is_integer_sql_type(&target_field.sql_type)
+        {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "{context} target field `{}` on `{}` must be an integer counter field (`I32` or `I64`)",
+                    document.field, target_resource.struct_ident
+                ),
+            ));
+        }
+
+        let mut when = Vec::with_capacity(document.when.len());
+        for (cond_field_name, cond_value) in &document.when {
+            let cond_field = source_resource
+                .find_field(cond_field_name.as_str())
+                .ok_or_else(|| {
+                    syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} `when` guard references unknown field `{cond_field_name}` on `{source_resource_name}`"
+                        ),
+                    )
+                })?;
+            if is_list_field(cond_field) || is_typed_object_field(cond_field) {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} `when` guard field `{cond_field_name}` must be a scalar string, enum, integer, or boolean field"
+                    ),
+                ));
+            }
+            let value = if is_bool_type(&cond_field.ty) {
+                match cond_value {
+                    PolicyComparisonValueDocument::Bool(value) => {
+                        LifecycleHookConditionValue::Bool(*value)
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `when` guard for boolean field `{cond_field_name}` must use a boolean literal"
+                            ),
+                        ));
+                    }
+                }
+            } else if is_integer_sql_type(&cond_field.sql_type) {
+                match cond_value {
+                    PolicyComparisonValueDocument::Integer(value) => {
+                        LifecycleHookConditionValue::Integer(*value)
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `when` guard for integer field `{cond_field_name}` must use an integer literal"
+                            ),
+                        ));
+                    }
+                }
+            } else if matches!(
+                policy_field_claim_type(&cond_field.ty),
+                Some(vsr_runtime::auth::settings::AuthClaimType::String)
+            ) {
+                match cond_value {
+                    PolicyComparisonValueDocument::String(value) => {
+                        if let Some(enum_values) = cond_field.enum_values.as_deref()
+                            && !enum_values.iter().any(|variant| variant == value)
+                        {
+                            return Err(syn::Error::new(
+                                Span::call_site(),
+                                format!(
+                                    "{context} `when` guard value `{value}` is not a valid variant of enum field `{cond_field_name}`"
+                                ),
+                            ));
+                        }
+                        LifecycleHookConditionValue::String(value.clone())
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `when` guard for string field `{cond_field_name}` must use a string literal"
+                            ),
+                        ));
+                    }
+                }
+            } else {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} `when` guard field `{cond_field_name}` must be a scalar string, enum, integer, or boolean field"
+                    ),
+                ));
+            };
+
+            when.push(LifecycleHookConditionSpec {
+                field: cond_field_name.clone(),
+                value,
+            });
+        }
+
+        hooks.push(ResourceLifecycleHookSpec {
+            target_resource: target_resource.struct_ident.to_string(),
+            target_table: target_resource.table_name.clone(),
+            target_id_column: target_resource.id_field.clone(),
+            target_id_field: document.target_id_field.clone(),
+            when,
+            action,
+            field: document.field.clone(),
+            by,
+        });
+    }
+
+    Ok(hooks)
 }
 
 pub(super) fn build_resource_action_specs(

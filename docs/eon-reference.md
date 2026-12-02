@@ -187,6 +187,8 @@ Each resource describes one generated REST model and its CRUD surface.
 | resources[].indexes | List&lt;Index&gt; | No explicit indexes | No | See Indexes | Declares explicit single-field or composite indexes in addition to the automatic relation and policy-derived index hints. |
 | resources[].many_to_many | List&lt;ManyToMany&gt; | No declared many-to-many routes | No | See Many-to-Many | Declares read-side collection routes over an explicit join resource without changing the underlying storage schema. |
 | resources[].actions | List&lt;Action&gt; | No declared custom actions | No | See Resource Actions | Declares additional resource-scoped routes. The current slice supports item-scoped `POST` actions with declarative `UpdateFields` or `DeleteResource` behaviors. |
+| resources[].on_create | List&lt;LifecycleHook&gt; | [] | No | See Lifecycle Hooks | Declares transactional counter side effects (`Increment` / `Decrement`) executed inside the same database transaction as `POST` creation. |
+| resources[].on_delete | List&lt;LifecycleHook&gt; | [] | No | See Lifecycle Hooks | Declares transactional counter side effects (`Increment` / `Decrement`) executed inside the same database transaction as `DELETE` or a `DeleteResource` action when a row is actually deleted. |
 | resources[].fields | List or keyed map | None | Yes | Field definitions | Each resource must define its fields explicitly. |
 
 ## Resource API
@@ -281,6 +283,19 @@ Resource actions declare extra resource-scoped routes beyond CRUD. The current e
 | resources[].actions[].method | Enum | POST | No | POST | Only `POST` is supported in the first slice. |
 | resources[].actions[].behavior.kind | Enum | Required | Yes | UpdateFields, DeleteResource | Selects the built-in declarative action behavior. |
 | resources[].actions[].behavior.set | Map&lt;String, Scalar \| { input: String }&gt; | None | Yes for `UpdateFields` | Storage field names mapped to fixed scalar values or named request-body inputs | Field names reference storage fields, not API projection aliases. The current slice only supports scalar assignment targets, rejects IDs, generated fields, and policy-controlled fields, and applies the normal field transforms and validation rules to fixed values and input-backed assignments alike. Input names become JSON request-body properties for the action route. `DeleteResource` does not accept `behavior.set`. |
+
+## Lifecycle Hooks
+
+The optional `on_create` and `on_delete` blocks declare transactional counter side effects on a target resource. Hooks execute inside the same database transaction as the triggering `INSERT` or `DELETE` (including custom `DeleteResource` actions). Failed inserts roll back without firing hooks, concurrent deletes only fire hooks when `rows_affected > 0`, and `Decrement` clamps at `0`.
+
+| Path | Type / Shape | Default | Required | Accepted Values | Notes |
+| --- | --- | --- | --- | --- | --- |
+| resources[].on_create[].target / on_delete[].target | String | Required | Yes | Resource struct name or table name | Target resource whose integer counter field will be updated. |
+| resources[].on_create[].target_id_field / on_delete[].target_id_field | String | Required | Yes | Integer storage field name on the source resource | Holds the target resource's primary key. If the field is nullable and `NULL` on the triggering row, the hook is skipped. |
+| resources[].on_create[].when / on_delete[].when | Map&lt;String, String \| I64 \| Bool&gt; | {} | No | Storage field names mapped to scalar equality literals | Optional equality guards evaluated against the created or deleted row. Enum values are validated statically against the field's declared enum variants. |
+| resources[].on_create[].action / on_delete[].action | Enum | Required | Yes | `Increment`, `Decrement` | Counter update operation. `Decrement` clamps at `0` so counters never underflow below zero. |
+| resources[].on_create[].field / on_delete[].field | String | Required | Yes | Non-generated integer storage field name on `target` | Target integer counter column (`I32` or `I64`). Cannot be the target's primary key or a generated field. |
+| resources[].on_create[].by / on_delete[].by | I64 | 1 | No | Positive integer (`&gt;= 1`) | Positive delta added or subtracted by `action`. |
 
 ## Row Policies
 

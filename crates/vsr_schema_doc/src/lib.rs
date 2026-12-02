@@ -714,8 +714,31 @@ pub struct ResourceDocument {
     pub many_to_many: Vec<ManyToManyDocument>,
     #[serde(default)]
     pub actions: Vec<ResourceActionDocument>,
+    #[serde(default)]
+    pub on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub on_delete: Vec<LifecycleHookDocument>,
     #[serde(default, deserialize_with = "deserialize_field_documents")]
     pub fields: Vec<FieldDocument>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub enum LifecycleHookActionDocument {
+    Increment,
+    Decrement,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleHookDocument {
+    pub target: String,
+    pub target_id_field: String,
+    #[serde(default)]
+    pub when: BTreeMap<String, PolicyComparisonValueDocument>,
+    pub action: LifecycleHookActionDocument,
+    pub field: String,
+    #[serde(default)]
+    pub by: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -1070,6 +1093,10 @@ pub struct ResourceMapValueDocument {
     pub many_to_many: Vec<ManyToManyDocument>,
     #[serde(default)]
     pub actions: Vec<ResourceActionDocument>,
+    #[serde(default)]
+    pub on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub on_delete: Vec<LifecycleHookDocument>,
     #[serde(default, deserialize_with = "deserialize_field_documents")]
     pub fields: Vec<FieldDocument>,
 }
@@ -1317,6 +1344,10 @@ pub struct ResourceInputDocument {
     pub many_to_many: Vec<ManyToManyDocument>,
     #[serde(default)]
     pub actions: Vec<ResourceActionDocument>,
+    #[serde(default)]
+    pub on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub on_delete: Vec<LifecycleHookDocument>,
     pub fields: FieldDocumentsInput,
 }
 
@@ -1348,6 +1379,10 @@ pub struct ResourceMapValueInputDocument {
     pub many_to_many: Vec<ManyToManyDocument>,
     #[serde(default)]
     pub actions: Vec<ResourceActionDocument>,
+    #[serde(default)]
+    pub on_create: Vec<LifecycleHookDocument>,
+    #[serde(default)]
+    pub on_delete: Vec<LifecycleHookDocument>,
     pub fields: FieldDocumentsInput,
 }
 
@@ -1567,6 +1602,8 @@ fn normalize_resource_input_document(
         indexes: input.indexes,
         many_to_many: input.many_to_many,
         actions: input.actions,
+        on_create: input.on_create,
+        on_delete: input.on_delete,
         fields: normalize_field_documents(input.fields)?,
     })
 }
@@ -1779,6 +1816,8 @@ impl ResourceMapValueDocument {
             indexes: self.indexes,
             many_to_many: self.many_to_many,
             actions: self.actions,
+            on_create: self.on_create,
+            on_delete: self.on_delete,
             fields: self.fields,
         })
     }
@@ -1974,6 +2013,8 @@ impl ResourceMapValueInputDocument {
             indexes: self.indexes,
             many_to_many: self.many_to_many,
             actions: self.actions,
+            on_create: self.on_create,
+            on_delete: self.on_delete,
             fields: self.fields,
         })
     }

@@ -99,9 +99,25 @@ pub fn row_to_json(
     resource: &RuntimeResource,
     row: &sqlx::any::AnyRow,
 ) -> Result<Value, sqlx::Error> {
+    row_to_json_with_mode(resource, row, false)
+}
+
+/// Decode a native `SQLx` row keyed by internal field names, including hidden fields.
+pub fn row_to_internal_json(
+    resource: &RuntimeResource,
+    row: &sqlx::any::AnyRow,
+) -> Result<Value, sqlx::Error> {
+    row_to_json_with_mode(resource, row, true)
+}
+
+fn row_to_json_with_mode(
+    resource: &RuntimeResource,
+    row: &sqlx::any::AnyRow,
+    internal_fields: bool,
+) -> Result<Value, sqlx::Error> {
     let mut map = Map::new();
     for field in &resource.fields {
-        if !field.expose_in_api {
+        if !internal_fields && !field.expose_in_api {
             continue;
         }
         let value = match field.kind {
@@ -155,9 +171,16 @@ pub fn row_to_json(
                 }
             }
         };
-        map.insert(field.api_name.clone(), value);
+        let key = if internal_fields {
+            field.name.clone()
+        } else {
+            field.api_name.clone()
+        };
+        map.insert(key, value);
     }
-    apply_computed_fields_to_map(resource.computed_fields.as_slice(), &mut map);
+    if !internal_fields {
+        apply_computed_fields_to_map(resource.computed_fields.as_slice(), &mut map);
+    }
     Ok(Value::Object(map))
 }
 

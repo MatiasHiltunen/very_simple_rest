@@ -61,13 +61,14 @@ pub use validation::{
 };
 
 pub use specs::{
-    ComputedFieldPart, ComputedFieldSpec, EnumSpec, FieldSpec, IndexSpec, ManyToManySpec,
-    ReferentialAction, RelationSpec, ResourceActionAssignmentSpec, ResourceActionBehaviorSpec,
+    ComputedFieldPart, ComputedFieldSpec, EnumSpec, FieldSpec, IndexSpec, LifecycleHookAction,
+    LifecycleHookConditionSpec, LifecycleHookConditionValue, ManyToManySpec, ReferentialAction,
+    RelationSpec, ResourceActionAssignmentSpec, ResourceActionBehaviorSpec,
     ResourceActionInputFieldSpec, ResourceActionMethod, ResourceActionSpec, ResourceActionTarget,
-    ResourceActionValueSpec, ResourceAuditActionSelection, ResourceAuditConfig, ResourceSpec,
-    ResponseContextSpec, ServiceSpec, StaticCacheProfile, StaticMode, StaticMountSpec,
-    default_resource_module_ident, infer_generated_value, sanitize_module_ident,
-    sanitize_struct_ident, validate_sql_identifier,
+    ResourceActionValueSpec, ResourceAuditActionSelection, ResourceAuditConfig,
+    ResourceLifecycleHookSpec, ResourceSpec, ResponseContextSpec, ServiceSpec, StaticCacheProfile,
+    StaticMode, StaticMountSpec, default_resource_module_ident, infer_generated_value,
+    sanitize_module_ident, sanitize_struct_ident, validate_sql_identifier,
 };
 
 pub use helpers::{
