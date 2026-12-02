@@ -5427,3 +5427,219 @@ fn rejects_invalid_lifecycle_hook_configurations() {
         );
     }
 }
+
+#[test]
+fn parses_read_augmentations_aggregate_exists_and_embed_from_eon() {
+    let document = parse_document(
+        r#"
+        enums: {
+            EngagementType: ["upvote", "bookmark"]
+        }
+        resources: {
+            Topic: {
+                api: {
+                    fields: {
+                        id: { from: "id" }
+                        title: { from: "title" }
+                        upvote_count: {
+                            aggregate: {
+                                from: "TopicEngagement"
+                                op: Count
+                                where: { topic_id: "$id", engagement_type: "upvote" }
+                            }
+                        }
+                        viewer_has_upvoted: {
+                            exists: {
+                                from: "TopicEngagement"
+                                where: { topic_id: "$id", user_id: "$user.id", engagement_type: "upvote" }
+                            }
+                        }
+                        comments: {
+                            embed: {
+                                from: "TopicComment"
+                                where: { topic_id: "$id" }
+                                sort: { by: "id", order: Desc }
+                                limit: 20
+                            }
+                        }
+                    }
+                    contexts: {
+                        card: ["id", "title", "upvote_count", "viewer_has_upvoted"]
+                        detail: ["id", "title", "upvote_count", "viewer_has_upvoted", "comments"]
+                    }
+                }
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    title: String
+                }
+            }
+            TopicEngagement: {
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    topic_id: I64
+                    user_id: I64
+                    engagement_type: EngagementType
+                }
+            }
+            TopicComment: {
+                fields: {
+                    id: { type: I64, id: true, generated: AutoIncrement }
+                    topic_id: I64
+                    body: String
+                }
+            }
+        }
+        "#,
+    );
+
+    let enums = build_enums(document.enums).expect("enums should build");
+    let resources = build_resources_with_enums(document.db, document.resources, &enums)
+        .expect("read augmentations should parse and validate");
+    let topic = resources
+        .iter()
+        .find(|resource| resource.struct_ident == "Topic")
+        .expect("Topic should exist");
+
+    assert_eq!(topic.read_augmentations.len(), 3);
+    assert_eq!(topic.read_augmentations[0].api_name, "upvote_count");
+    assert_eq!(topic.read_augmentations[0].join_field, "topic_id");
+    assert_eq!(topic.read_augmentations[1].api_name, "viewer_has_upvoted");
+    assert_eq!(topic.read_augmentations[2].api_name, "comments");
+    assert_eq!(
+        topic.read_augmentations[2].kind,
+        super::super::model::ReadAugmentationKind::Embed {
+            sort_by: Some("id".to_owned()),
+            sort_order: super::super::model::ReadAugmentSortOrder::Desc,
+            limit: 20,
+        }
+    );
+    assert_eq!(topic.response_contexts.len(), 2);
+}
+
+#[test]
+fn rejects_invalid_read_augmentation_configurations() {
+    let cases = [
+        (
+            "missing $id join binding",
+            r#"
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            total: { aggregate: { from: "Vote", op: Count, where: { active: true } } }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+                Vote: { fields: { id: { type: I64, id: true }, topic_id: I64, active: Bool } }
+            }
+            "#,
+            "must bind one integer field",
+        ),
+        (
+            "unknown target resource",
+            r#"
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            total: { aggregate: { from: "Missing", op: Count, where: { topic_id: "$id" } } }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+            }
+            "#,
+            "unknown resource `Missing`",
+        ),
+        (
+            "unsupported substitution variable",
+            r#"
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            mine: { exists: { from: "Vote", where: { topic_id: "$id", user_id: "$viewer_id" } } }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+                Vote: { fields: { id: { type: I64, id: true }, topic_id: I64, user_id: I64 } }
+            }
+            "#,
+            "unsupported substitution `$viewer_id`",
+        ),
+        (
+            "embed limit out of bounds",
+            r#"
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            comments: { embed: { from: "Comment", where: { topic_id: "$id" }, limit: 999 } }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+                Comment: { fields: { id: { type: I64, id: true }, topic_id: I64 } }
+            }
+            "#,
+            "must be between 1 and 500",
+        ),
+        (
+            "invalid enum literal in where",
+            r#"
+            enums: { Kind: ["upvote", "bookmark"] }
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            votes: { aggregate: { from: "Vote", op: Count, where: { topic_id: "$id", kind: "downvote" } } }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+                Vote: { fields: { id: { type: I64, id: true }, topic_id: I64, kind: Kind } }
+            }
+            "#,
+            "is not a valid variant of enum field `kind`",
+        ),
+        (
+            "multiple projection modes on one api field",
+            r#"
+            resources: {
+                Topic: {
+                    api: {
+                        fields: {
+                            id: { from: "id" }
+                            bad: {
+                                template: "{id}"
+                                exists: { from: "Vote", where: { topic_id: "$id" } }
+                            }
+                        }
+                    }
+                    fields: { id: { type: I64, id: true } }
+                }
+                Vote: { fields: { id: { type: I64, id: true }, topic_id: I64 } }
+            }
+            "#,
+            "can only set one of `from`, `template`, `aggregate`, `exists`, or `embed`",
+        ),
+    ];
+
+    for (label, source, expected_error) in cases {
+        let document = parse_document(source);
+        let enums = build_enums(document.enums).expect("enums should build");
+        let err = build_resources_with_enums(document.db, document.resources, &enums)
+            .expect_err(label);
+        assert!(
+            err.to_string().contains(expected_error),
+            "case `{label}` expected `{expected_error}`, got `{err}`"
+        );
+    }
+}

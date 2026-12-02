@@ -87,6 +87,7 @@ pub mod native_validation;
 #[cfg(feature = "native-validation")]
 pub mod native_write;
 pub mod rate_limit;
+pub mod read_augment;
 pub mod resource;
 pub mod runtime;
 pub mod security;

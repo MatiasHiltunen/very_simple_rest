@@ -1,0 +1,116 @@
+module: "read_augmentations_api"
+db: "Sqlite"
+
+enums: {
+    EngagementType: ["upvote", "bookmark"]
+}
+
+resources: {
+    Topic: {
+        table: "topic"
+        access: {
+            read: "public"
+        }
+        roles: {
+            create: "user"
+            update: "user"
+            delete: "user"
+        }
+        api: {
+            fields: {
+                id: { from: "id" }
+                title: { from: "title" }
+                upvote_count: {
+                    aggregate: {
+                        from: "TopicEngagement"
+                        op: Count
+                        where: {
+                            topic_id: "$id"
+                            engagement_type: "upvote"
+                        }
+                    }
+                }
+                viewer_has_upvoted: {
+                    exists: {
+                        from: "TopicEngagement"
+                        where: {
+                            topic_id: "$id"
+                            user_id: "$user.id"
+                            engagement_type: "upvote"
+                        }
+                    }
+                }
+                comments: {
+                    embed: {
+                        from: "TopicComment"
+                        where: { topic_id: "$id" }
+                        sort: { by: "id", order: Desc }
+                        limit: 2
+                    }
+                }
+            }
+            contexts: {
+                card: ["id", "title", "upvote_count", "viewer_has_upvoted"]
+                detail: ["id", "title", "upvote_count", "viewer_has_upvoted", "comments"]
+            }
+        }
+        fields: {
+            id: { type: I64, id: true, generated: AutoIncrement }
+            title: String
+        }
+    }
+    TopicEngagement: {
+        table: "topic_engagement"
+        access: {
+            read: "public"
+        }
+        roles: {
+            create: "user"
+            update: "user"
+            delete: "user"
+        }
+        policies: {
+            create: [
+                { field: "user_id", value: "user.id" }
+            ]
+        }
+        fields: {
+            id: { type: I64, id: true, generated: AutoIncrement }
+            topic_id: {
+                type: I64
+                relation: {
+                    references: "topic.id"
+                    on_delete: "Cascade"
+                }
+            }
+            user_id: I64
+            engagement_type: EngagementType
+        }
+    }
+    TopicComment: {
+        table: "topic_comment"
+        access: {
+            read: "public"
+        }
+        roles: {
+            create: "user"
+            update: "user"
+            delete: "user"
+        }
+        policies: {
+            read: { field: "published", equals: true }
+        }
+        fields: {
+            id: { type: I64, id: true, generated: AutoIncrement }
+            topic_id: {
+                type: I64
+                relation: {
+                    references: "topic.id"
+                    on_delete: "Cascade"
+                }
+            }
+            body: String
+            published: Bool
+        }
+    }
+}

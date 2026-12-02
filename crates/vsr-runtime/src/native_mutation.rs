@@ -309,6 +309,7 @@ mod tests {
             api_field_index: HashMap::new(),
             response_contexts: HashMap::new(),
             computed_fields: Vec::new(),
+            read_augmentations: Vec::new(),
             create_fields,
             update_field_names: Vec::new(),
             actions: Vec::new(),

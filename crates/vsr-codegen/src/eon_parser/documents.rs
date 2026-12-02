@@ -13,7 +13,10 @@ use std::collections::{BTreeMap, HashSet};
 use serde::de::{self, Deserializer, Error as _, MapAccess, Visitor};
 use serde_json::Value as JsonValue;
 
-use super::super::model::{DbBackend, GeneratedValue, LifecycleHookAction, RoleRequirements};
+use super::super::model::{
+    DbBackend, GeneratedValue, LifecycleHookAction, ReadAggregateOp, ReadAugmentSortOrder,
+    RoleRequirements,
+};
 // These serde helpers are defined in policy_parsing (a sibling module) because
 // they were part of the original policy-parsing block in eon_parser.rs.
 use super::policy_parsing::{default_admin_bypass, deserialize_create_policies_document};
@@ -1233,12 +1236,69 @@ pub(super) struct FieldMapConfigDocument {
 }
 
 #[derive(Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub(super) enum ReadAggregateOpDocument {
+    Op(ReadAggregateOp),
+    Raw(String),
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub(super) enum ReadAugmentSortOrderDocument {
+    Order(ReadAugmentSortOrder),
+    Raw(String),
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadAugmentSortDocument {
+    pub(super) by: String,
+    #[serde(default)]
+    pub(super) order: Option<ReadAugmentSortOrderDocument>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApiAggregateFieldDocument {
+    pub(super) from: String,
+    pub(super) op: ReadAggregateOpDocument,
+    #[serde(default, rename = "where")]
+    pub(super) where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApiExistsFieldDocument {
+    pub(super) from: String,
+    #[serde(default, rename = "where")]
+    pub(super) where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApiEmbedFieldDocument {
+    pub(super) from: String,
+    #[serde(default, rename = "where")]
+    pub(super) where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+    #[serde(default)]
+    pub(super) sort: Option<ReadAugmentSortDocument>,
+    #[serde(default)]
+    pub(super) limit: Option<u32>,
+}
+
+#[derive(Clone, serde::Deserialize)]
 pub(super) struct ApiFieldProjectionDocument {
     pub(super) name: String,
     #[serde(default)]
     pub(super) from: Option<String>,
     #[serde(default)]
     pub(super) template: Option<String>,
+    #[serde(default)]
+    pub(super) aggregate: Option<ApiAggregateFieldDocument>,
+    #[serde(default)]
+    pub(super) exists: Option<ApiExistsFieldDocument>,
+    #[serde(default)]
+    pub(super) embed: Option<ApiEmbedFieldDocument>,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -1277,6 +1337,12 @@ pub(super) struct ApiFieldProjectionConfigDocument {
     pub(super) from: Option<String>,
     #[serde(default)]
     pub(super) template: Option<String>,
+    #[serde(default)]
+    pub(super) aggregate: Option<ApiAggregateFieldDocument>,
+    #[serde(default)]
+    pub(super) exists: Option<ApiExistsFieldDocument>,
+    #[serde(default)]
+    pub(super) embed: Option<ApiEmbedFieldDocument>,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -1500,6 +1566,9 @@ impl ApiFieldProjectionMapValueDocument {
                 name: key,
                 from: Some(from),
                 template: None,
+                aggregate: None,
+                exists: None,
+                embed: None,
             }),
             Self::Config(config) => config.into_document::<E>(key),
         }
@@ -1523,6 +1592,9 @@ impl ApiFieldProjectionConfigDocument {
             name: key,
             from: self.from,
             template: self.template,
+            aggregate: self.aggregate,
+            exists: self.exists,
+            embed: self.embed,
         })
     }
 }

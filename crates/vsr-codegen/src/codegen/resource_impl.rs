@@ -29,6 +29,7 @@ use super::{
     list_query_condition_tokens, list_query_type, list_response_ident, list_response_type,
     list_sort_field_ident, list_sort_order_ident, option_u32_tokens, optional_policy_source_value,
     policy_plan_enum_tokens, policy_plan_ident, policy_plan_method_tokens, policy_source_value,
+    read_augment_apply_method_tokens, read_augment_target_helper_tokens,
     resource_action_handler_tokens, role_guard, structured_scalar_to_text_tokens,
     typed_object_normalizer_defs, update_audit_event_kind, update_normalization_tokens,
     update_payload_fields, update_payload_type, update_validation_tokens,
@@ -61,7 +62,9 @@ pub(super) fn resource_impl_tokens(
         .map(Literal::string)
         .map(|context| quote!(Some(#context)))
         .unwrap_or_else(|| quote!(None));
+    let has_read_augmentations = !resource.read_augmentations.is_empty();
     let supports_direct_json_responses = resource.computed_fields.is_empty()
+        && resource.read_augmentations.is_empty()
         && resource.response_contexts.is_empty()
         && resource.default_response_context.is_none();
     let response_context_match_arms = resource.response_contexts.iter().map(|context| {
@@ -182,10 +185,52 @@ pub(super) fn resource_impl_tokens(
             }
         }
     };
-    let allow_dead_serialize_helpers = if supports_direct_json_responses {
+    let allow_dead_serialize_helpers = if supports_direct_json_responses || has_read_augmentations {
         quote!(#[allow(dead_code)])
     } else {
         quote!()
+    };
+    let read_augment_target_helpers =
+        read_augment_target_helper_tokens(resource, resources, runtime_crate);
+    let read_augment_apply_helpers = read_augment_apply_method_tokens(
+        resource,
+        resources,
+        &list_response_ty,
+        &list_response_struct_ident,
+        runtime_crate,
+    );
+    let item_ok_call = if has_read_augmentations {
+        quote!(Self::augmented_item_ok_response(&item, response_context.as_deref(), &user, is_authenticated, db.get_ref()).await)
+    } else {
+        quote!(Self::item_ok_response(&item, response_context.as_deref()))
+    };
+    let item_created_call = if has_read_augmentations {
+        quote!(Self::augmented_item_created_response(&item, req, id, response_context.as_deref(), user, is_authenticated, db).await)
+    } else {
+        quote!(Self::item_created_response(&item, req, id, response_context.as_deref()))
+    };
+    let list_ok_call = if has_read_augmentations {
+        quote!(Self::augmented_list_ok_response(response, query.context.as_deref(), &user, is_authenticated, db.get_ref()).await)
+    } else {
+        quote!(Self::list_ok_response(response, query.context.as_deref()))
+    };
+    let auth_read_flag_decl = if has_read_augmentations {
+        quote!(let is_authenticated = true;)
+    } else {
+        quote!()
+    };
+    let public_read_user_arg = if has_read_augmentations {
+        quote!(maybe_user: Option<#runtime_crate::core::auth::UserContext>,)
+    } else {
+        quote!()
+    };
+    let public_read_user_setup = if has_read_augmentations {
+        quote! {
+            let is_authenticated = maybe_user.is_some();
+            let user = maybe_user.unwrap_or_else(Self::anonymous_user_context);
+        }
+    } else {
+        quote!(let user = Self::anonymous_user_context();)
     };
     let create_check = role_guard(runtime_crate, resource.roles.create.as_deref());
     let read_check = role_guard(runtime_crate, resource.roles.read.as_deref());
@@ -1183,7 +1228,7 @@ pub(super) fn resource_impl_tokens(
             Err(response) => return response,
         };
         match Self::fetch_readable_by_id(path.into_inner(), &user, db.get_ref()).await {
-            Ok(Some(item)) => Self::item_ok_response(&item, response_context.as_deref()),
+            Ok(Some(item)) => #item_ok_call,
             Ok(None) => #runtime_crate::core::errors::not_found("Not found"),
             Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
         }
@@ -1201,7 +1246,7 @@ pub(super) fn resource_impl_tokens(
                 .await
                 {
                     Ok(Some(item)) => {
-                        Self::item_created_response(&item, req, id, response_context.as_deref())
+                        #item_created_call
                     }
                     Ok(None) => HttpResponse::Created().finish(),
                     Err(response) => response,
@@ -1294,7 +1339,7 @@ pub(super) fn resource_impl_tokens(
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
-                            Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                            Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                         }
                         Err(error) => {
                             let _ = tx.rollback().await;
@@ -1343,7 +1388,7 @@ pub(super) fn resource_impl_tokens(
                             if let Err(error) = tx.commit().await {
                                 return #runtime_crate::core::errors::internal_error(error.to_string());
                             }
-                            Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                            Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                         }
                         Err(error) => {
                             let _ = tx.rollback().await;
@@ -1382,7 +1427,7 @@ pub(super) fn resource_impl_tokens(
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
-                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => {
                                 let _ = tx.rollback().await;
@@ -1428,7 +1473,7 @@ pub(super) fn resource_impl_tokens(
                                 if let Err(error) = tx.commit().await {
                                     return #runtime_crate::core::errors::internal_error(error.to_string());
                                 }
-                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => {
                                 let _ = tx.rollback().await;
@@ -1455,7 +1500,7 @@ pub(super) fn resource_impl_tokens(
                         .returning_id(db.get_ref())
                         .await
                     {
-                        Ok(created_id) => Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
+                        Ok(created_id) => Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
                     }
                 }
@@ -1475,7 +1520,7 @@ pub(super) fn resource_impl_tokens(
                     let mut q = #runtime_crate::vsr_runtime::statement::Statement::new(&sql);
                     #create_insert_binds
                     match q.returning_id(db.get_ref()).await {
-                        Ok(created_id) => Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
+                        Ok(created_id) => Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await,
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
                     }
                 }
@@ -1486,7 +1531,7 @@ pub(super) fn resource_impl_tokens(
                     match #runtime_crate::vsr_runtime::statement::Statement::new(&sql).execute(db.get_ref()).await {
                         Ok(result) => match result.last_insert_rowid() {
                             Some(created_id) => {
-                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => HttpResponse::Created().finish(),
                         },
@@ -1502,7 +1547,7 @@ pub(super) fn resource_impl_tokens(
                     match q.execute(db.get_ref()).await {
                         Ok(result) => match result.last_insert_rowid() {
                             Some(created_id) => {
-                                Self::created_response(created_id, &req, &user, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
+                                Self::created_response(created_id, &req, &user, is_authenticated, #created_response_allow_read_back, db.get_ref(), #created_response_runtime).await
                             }
                             None => HttpResponse::Created().finish(),
                         },
@@ -2428,6 +2473,7 @@ pub(super) fn resource_impl_tokens(
                         runtime: web::Data<#runtime_crate::core::authorization::AuthorizationRuntime>,
                     ) -> impl Responder {
                         #read_check
+                        #auth_read_flag_decl
 
                         let parent_id = path.into_inner();
                         let query = query.into_inner();
@@ -2445,7 +2491,7 @@ pub(super) fn resource_impl_tokens(
                         };
                         match Self::execute_list_plan(db.get_ref(), &plan).await {
                             Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                                Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                                Ok(response) => #list_ok_call,
                                 Err(response) => response,
                             },
                             Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2461,6 +2507,7 @@ pub(super) fn resource_impl_tokens(
                         db: web::Data<DbPool>,
                     ) -> impl Responder {
                         #read_check
+                        #auth_read_flag_decl
 
                         let parent_id = path.into_inner();
                         let query = query.into_inner();
@@ -2474,7 +2521,7 @@ pub(super) fn resource_impl_tokens(
                         };
                         match Self::execute_list_plan(db.get_ref(), &plan).await {
                             Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                                Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                                Ok(response) => #list_ok_call,
                                 Err(response) => response,
                             },
                             Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2487,11 +2534,12 @@ pub(super) fn resource_impl_tokens(
                 async fn #handler_ident(
                     path: web::Path<i64>,
                     query: web::Query<#list_query_ty>,
+                    #public_read_user_arg
                     db: web::Data<DbPool>,
                 ) -> impl Responder {
                     let parent_id = path.into_inner();
                     let query = query.into_inner();
-                    let user = Self::anonymous_user_context();
+                    #public_read_user_setup
                     let plan = match Self::build_list_plan(
                         &query,
                         &user,
@@ -2502,7 +2550,7 @@ pub(super) fn resource_impl_tokens(
                     };
                     match Self::execute_list_plan(db.get_ref(), &plan).await {
                         Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                            Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                            Ok(response) => #list_ok_call,
                             Err(response) => response,
                         },
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2527,6 +2575,7 @@ pub(super) fn resource_impl_tokens(
                             runtime: web::Data<#runtime_crate::core::authorization::AuthorizationRuntime>,
                         ) -> impl Responder {
                             #read_check
+                            #auth_read_flag_decl
 
                             let parent_id = path.into_inner();
                             let query = query.into_inner();
@@ -2546,7 +2595,7 @@ pub(super) fn resource_impl_tokens(
                             };
                             match Self::execute_list_plan(db.get_ref(), &plan).await {
                                 Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                                    Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                                    Ok(response) => #list_ok_call,
                                     Err(response) => response,
                                 },
                                 Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2562,6 +2611,7 @@ pub(super) fn resource_impl_tokens(
                             db: web::Data<DbPool>,
                         ) -> impl Responder {
                             #read_check
+                            #auth_read_flag_decl
 
                             let parent_id = path.into_inner();
                             let query = query.into_inner();
@@ -2578,7 +2628,7 @@ pub(super) fn resource_impl_tokens(
                             };
                             match Self::execute_list_plan(db.get_ref(), &plan).await {
                                 Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                                    Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                                    Ok(response) => #list_ok_call,
                                     Err(response) => response,
                                 },
                                 Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2591,11 +2641,12 @@ pub(super) fn resource_impl_tokens(
                     async fn #handler_ident(
                         path: web::Path<i64>,
                         query: web::Query<#list_query_ty>,
+                        #public_read_user_arg
                         db: web::Data<DbPool>,
                     ) -> impl Responder {
                         let parent_id = path.into_inner();
                         let query = query.into_inner();
-                        let user = Self::anonymous_user_context();
+                        #public_read_user_setup
                         let plan = match Self::build_many_to_many_list_plan(
                             &query,
                             &user,
@@ -2609,7 +2660,7 @@ pub(super) fn resource_impl_tokens(
                         };
                         match Self::execute_list_plan(db.get_ref(), &plan).await {
                             Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                                Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                                Ok(response) => #list_ok_call,
                                 Err(response) => response,
                             },
                             Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2632,6 +2683,7 @@ pub(super) fn resource_impl_tokens(
                     runtime: web::Data<#runtime_crate::core::authorization::AuthorizationRuntime>,
                 ) -> impl Responder {
                     #read_check
+                    #auth_read_flag_decl
                     let query = query.into_inner();
                     let plan = match Self::build_list_plan_with_hybrid_read(
                         &query,
@@ -2646,7 +2698,7 @@ pub(super) fn resource_impl_tokens(
                     };
                     match Self::execute_list_plan(db.get_ref(), &plan).await {
                         Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                            Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                            Ok(response) => #list_ok_call,
                             Err(response) => response,
                         },
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2661,6 +2713,7 @@ pub(super) fn resource_impl_tokens(
                     db: web::Data<DbPool>,
                 ) -> impl Responder {
                     #read_check
+                    #auth_read_flag_decl
                     let query = query.into_inner();
                     let plan = match Self::build_list_plan(&query, &user, None) {
                         Ok(parts) => parts,
@@ -2668,7 +2721,7 @@ pub(super) fn resource_impl_tokens(
                     };
                     match Self::execute_list_plan(db.get_ref(), &plan).await {
                         Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                            Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                            Ok(response) => #list_ok_call,
                             Err(response) => response,
                         },
                         Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2680,17 +2733,18 @@ pub(super) fn resource_impl_tokens(
         quote! {
             async fn get_all(
                 query: web::Query<#list_query_ty>,
+                #public_read_user_arg
                 db: web::Data<DbPool>,
             ) -> impl Responder {
                 let query = query.into_inner();
-                let user = Self::anonymous_user_context();
+                #public_read_user_setup
                 let plan = match Self::build_list_plan(&query, &user, None) {
                     Ok(parts) => parts,
                     Err(response) => return response,
                 };
                 match Self::execute_list_plan(db.get_ref(), &plan).await {
                     Ok(page) => match Self::finalize_list_response(plan, page.total, page.items) {
-                        Ok(response) => Self::list_ok_response(response, query.context.as_deref()),
+                        Ok(response) => #list_ok_call,
                         Err(response) => response,
                     },
                     Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),
@@ -2794,13 +2848,14 @@ pub(super) fn resource_impl_tokens(
                     runtime: web::Data<#runtime_crate::core::authorization::AuthorizationRuntime>,
                 ) -> impl Responder {
                     #read_check
+                    #auth_read_flag_decl
                     let response_context = match Self::request_response_context(&req) {
                         Ok(context) => context,
                         Err(response) => return response,
                     };
                     let id = path.into_inner();
                     match Self::fetch_readable_by_id(id, &user, db.get_ref()).await {
-                        Ok(Some(item)) => Self::item_ok_response(&item, response_context.as_deref()),
+                        Ok(Some(item)) => #item_ok_call,
                         Ok(None) => match Self::fetch_runtime_authorized_by_id(
                             id,
                             &user,
@@ -2810,7 +2865,7 @@ pub(super) fn resource_impl_tokens(
                         )
                         .await
                         {
-                            Ok(Some(item)) => Self::item_ok_response(&item, response_context.as_deref()),
+                            Ok(Some(item)) => #item_ok_call,
                             Ok(None) => #runtime_crate::core::errors::not_found("Not found"),
                             Err(response) => response,
                         },
@@ -2827,6 +2882,7 @@ pub(super) fn resource_impl_tokens(
                     db: web::Data<DbPool>,
                 ) -> impl Responder {
                     #read_check
+                    #auth_read_flag_decl
                     #get_one_body
                 }
             }
@@ -2836,9 +2892,10 @@ pub(super) fn resource_impl_tokens(
             async fn get_one(
                 path: web::Path<i64>,
                 req: HttpRequest,
+                #public_read_user_arg
                 db: web::Data<DbPool>,
             ) -> impl Responder {
-                let user = Self::anonymous_user_context();
+                #public_read_user_setup
                 #get_one_body
             }
         }
@@ -2981,7 +3038,7 @@ pub(super) fn resource_impl_tokens(
             }
 
             #allow_dead_serialize_helpers
-            fn serialize_item_value(
+            pub(super) fn serialize_item_value(
                 item: &Self,
                 context_fields: Option<&'static [&'static str]>,
             ) -> Result<#runtime_crate::serde_json::Value, HttpResponse> {
@@ -2999,6 +3056,9 @@ pub(super) fn resource_impl_tokens(
                 }
                 Ok(value)
             }
+
+            #read_augment_target_helpers
+            #read_augment_apply_helpers
 
             #allow_dead_serialize_helpers
             fn serialize_item_response(
@@ -3039,10 +3099,12 @@ pub(super) fn resource_impl_tokens(
                 }))
             }
 
+            #allow_dead_serialize_helpers
             fn item_ok_response(item: &Self, requested: Option<&str>) -> HttpResponse {
                 #item_ok_response_body
             }
 
+            #allow_dead_serialize_helpers
             fn item_created_response(
                 item: &Self,
                 req: &HttpRequest,
@@ -3052,6 +3114,7 @@ pub(super) fn resource_impl_tokens(
                 #item_created_response_body
             }
 
+            #allow_dead_serialize_helpers
             fn list_ok_response(
                 response: #list_response_ty,
                 requested: Option<&str>,
@@ -3067,11 +3130,12 @@ pub(super) fn resource_impl_tokens(
                 id: i64,
                 req: &HttpRequest,
                 user: &#runtime_crate::core::auth::UserContext,
+                is_authenticated: bool,
                 allow_read_back: bool,
                 db: &DbPool,
                 runtime: Option<&#runtime_crate::core::authorization::AuthorizationRuntime>,
             ) -> HttpResponse {
-                let _ = &runtime;
+                let _ = (&runtime, is_authenticated);
                 if !allow_read_back {
                     return HttpResponse::Created().finish();
                 }
@@ -3081,7 +3145,7 @@ pub(super) fn resource_impl_tokens(
                 };
                 match Self::fetch_readable_by_id(id, user, db).await {
                     Ok(Some(item)) => {
-                        Self::item_created_response(&item, req, id, response_context.as_deref())
+                        #item_created_call
                     }
                     Ok(None) => #created_response_fallback,
                     Err(error) => #runtime_crate::core::errors::internal_error(error.to_string()),

@@ -211,6 +211,7 @@ pub fn parse_derive_input(input: DeriveInput) -> syn::Result<ResourceSpec> {
         on_create: Vec::new(),
         on_delete: Vec::new(),
         computed_fields: Vec::new(),
+        read_augmentations: Vec::new(),
         fields: parsed_fields,
         write_style: WriteModelStyle::ExistingStructWithDtos,
     };

@@ -18,11 +18,13 @@ use vsr_runtime::tls::TlsConfig;
 
 pub use vsr_runtime::model::{
     ComputedFieldPart, ComputedFieldSpec, EnumSpec, IndexSpec, LifecycleHookAction,
-    LifecycleHookConditionSpec, LifecycleHookConditionValue, ManyToManySpec, ReferentialAction,
-    RelationSpec, ResourceActionAssignmentSpec, ResourceActionBehaviorSpec,
-    ResourceActionInputFieldSpec, ResourceActionMethod, ResourceActionSpec, ResourceActionTarget,
-    ResourceActionValueSpec, ResourceAuditActionSelection, ResourceAuditConfig,
-    ResourceLifecycleHookSpec, ResponseContextSpec,
+    LifecycleHookConditionSpec, LifecycleHookConditionValue, ManyToManySpec, ReadAggregateOp,
+    ReadAugmentConditionSpec, ReadAugmentSortOrder, ReadAugmentValueSpec, ReadAugmentationKind,
+    ReadAugmentationSpec, ReferentialAction, RelationSpec, ResourceActionAssignmentSpec,
+    ResourceActionBehaviorSpec, ResourceActionInputFieldSpec, ResourceActionMethod,
+    ResourceActionSpec, ResourceActionTarget, ResourceActionValueSpec,
+    ResourceAuditActionSelection, ResourceAuditConfig, ResourceLifecycleHookSpec,
+    ResponseContextSpec,
 };
 
 use super::policies::RowPolicies;
@@ -97,6 +99,7 @@ pub struct ResourceSpec {
     pub on_create: Vec<ResourceLifecycleHookSpec>,
     pub on_delete: Vec<ResourceLifecycleHookSpec>,
     pub computed_fields: Vec<ComputedFieldSpec>,
+    pub read_augmentations: Vec<ReadAugmentationSpec>,
     pub fields: Vec<FieldSpec>,
     pub write_style: WriteModelStyle,
 }
@@ -176,11 +179,18 @@ impl ResourceSpec {
     }
 
     pub fn response_field_names(&self) -> impl Iterator<Item = &str> {
-        self.api_fields().map(|field| field.api_name()).chain(
-            self.computed_fields
-                .iter()
-                .map(|field| field.api_name.as_str()),
-        )
+        self.api_fields()
+            .map(|field| field.api_name())
+            .chain(
+                self.computed_fields
+                    .iter()
+                    .map(|field| field.api_name.as_str()),
+            )
+            .chain(
+                self.read_augmentations
+                    .iter()
+                    .map(|field| field.api_name.as_str()),
+            )
     }
 
     pub fn api_fields(&self) -> impl Iterator<Item = &FieldSpec> {
@@ -239,6 +249,7 @@ impl std::fmt::Debug for ResourceSpec {
             .field("on_create", &self.on_create)
             .field("on_delete", &self.on_delete)
             .field("computed_fields", &self.computed_fields)
+            .field("read_augmentations", &self.read_augmentations)
             .field("fields", &self.fields)
             .field("write_style", &self.write_style)
             .finish()

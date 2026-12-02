@@ -1143,6 +1143,54 @@ pub struct FieldMapConfigDocument {
     pub validate: Option<FieldValidationDocument>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub enum ReadAggregateOpDocument {
+    Count,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub enum ReadAugmentSortOrderDocument {
+    Asc,
+    Desc,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ReadAugmentSortDocument {
+    pub by: String,
+    #[serde(default)]
+    pub order: Option<ReadAugmentSortOrderDocument>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ApiAggregateFieldDocument {
+    pub from: String,
+    pub op: ReadAggregateOpDocument,
+    #[serde(default, rename = "where")]
+    pub where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ApiExistsFieldDocument {
+    pub from: String,
+    #[serde(default, rename = "where")]
+    pub where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ApiEmbedFieldDocument {
+    pub from: String,
+    #[serde(default, rename = "where")]
+    pub where_clauses: BTreeMap<String, PolicyComparisonValueDocument>,
+    #[serde(default)]
+    pub sort: Option<ReadAugmentSortDocument>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct ApiFieldProjectionDocument {
     pub name: String,
@@ -1150,6 +1198,12 @@ pub struct ApiFieldProjectionDocument {
     pub from: Option<String>,
     #[serde(default)]
     pub template: Option<String>,
+    #[serde(default)]
+    pub aggregate: Option<ApiAggregateFieldDocument>,
+    #[serde(default)]
+    pub exists: Option<ApiExistsFieldDocument>,
+    #[serde(default)]
+    pub embed: Option<ApiEmbedFieldDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1188,6 +1242,12 @@ pub struct ApiFieldProjectionConfigDocument {
     pub from: Option<String>,
     #[serde(default)]
     pub template: Option<String>,
+    #[serde(default)]
+    pub aggregate: Option<ApiAggregateFieldDocument>,
+    #[serde(default)]
+    pub exists: Option<ApiExistsFieldDocument>,
+    #[serde(default)]
+    pub embed: Option<ApiEmbedFieldDocument>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -2051,6 +2111,9 @@ impl ApiFieldProjectionMapValueDocument {
                 name: key,
                 from: Some(from),
                 template: None,
+                aggregate: None,
+                exists: None,
+                embed: None,
             }),
             Self::Config(config) => config.into_document::<E>(key),
         }
@@ -2074,6 +2137,9 @@ impl ApiFieldProjectionConfigDocument {
             name: key,
             from: self.from,
             template: self.template,
+            aggregate: self.aggregate,
+            exists: self.exists,
+            embed: self.embed,
         })
     }
 }

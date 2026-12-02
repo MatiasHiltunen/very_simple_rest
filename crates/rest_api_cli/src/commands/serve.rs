@@ -702,6 +702,7 @@ fn lower_dynamic_resource(
         api_field_index,
         response_contexts,
         computed_fields,
+        read_augmentations: spec.read_augmentations.clone(),
         create_fields,
         update_field_names,
         actions,
@@ -931,6 +932,15 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                 async move { list_handler(req, Some(user), state, resource, None).await }
             },
         )
+    } else if !resource.read_augmentations.is_empty() {
+        web::get().to(
+            move |req: HttpRequest,
+                  user: Option<UserContext>,
+                  state: web::Data<NativeServeState>| {
+                let resource = list_resource.clone();
+                async move { list_handler(req, user, state, resource, None).await }
+            },
+        )
     } else {
         web::get().to(
             move |req: HttpRequest, state: web::Data<NativeServeState>| {
@@ -1003,6 +1013,16 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                     }
                 },
             )
+    } else if !resource.read_augmentations.is_empty() {
+        web::get().to(
+            move |path: web::Path<i64>,
+                  req: HttpRequest,
+                  user: Option<UserContext>,
+                  state: web::Data<NativeServeState>| {
+                let resource = get_resource.clone();
+                async move { get_handler(path.into_inner(), req, user, state, resource).await }
+            },
+        )
     } else {
         web::get().to(
             move |path: web::Path<i64>, req: HttpRequest, state: web::Data<NativeServeState>| {
@@ -1106,6 +1126,29 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                     }
                 },
             )
+        } else if !resource.read_augmentations.is_empty() {
+            web::get().to(
+                move |path: web::Path<i64>,
+                      req: HttpRequest,
+                      user: Option<UserContext>,
+                      state: web::Data<NativeServeState>| {
+                    let resource = nested_resource.clone();
+                    let relation_field = relation_field.clone();
+                    async move {
+                        list_handler(
+                            req,
+                            user,
+                            state,
+                            resource,
+                            Some(ListScope::ParentField {
+                                field_name: relation_field,
+                                value: path.into_inner(),
+                            }),
+                        )
+                        .await
+                    }
+                },
+            )
         } else {
             web::get().to(
                 move |path: web::Path<i64>,
@@ -1151,6 +1194,31 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                         list_handler(
                             req,
                             Some(user),
+                            state,
+                            resource,
+                            Some(ListScope::ManyToMany {
+                                through_table: relation.through_table,
+                                source_field: relation.source_field,
+                                target_field: relation.target_field,
+                                parent_id: path.into_inner(),
+                            }),
+                        )
+                        .await
+                    }
+                },
+            )
+        } else if !resource.read_augmentations.is_empty() {
+            web::get().to(
+                move |path: web::Path<i64>,
+                      req: HttpRequest,
+                      user: Option<UserContext>,
+                      state: web::Data<NativeServeState>| {
+                    let resource = nested_resource.clone();
+                    let relation = relation.clone();
+                    async move {
+                        list_handler(
+                            req,
+                            user,
                             state,
                             resource,
                             Some(ListScope::ManyToMany {
@@ -1633,6 +1701,7 @@ async fn list_handler(
     resource: Arc<DynamicResource>,
     scope: Option<ListScope>,
 ) -> HttpResponse {
+    let is_authenticated = user.is_some();
     let user = user.unwrap_or_else(anonymous_user_context);
     let principal = read_principal(&user);
     let requested_context = request_response_context(&req);
@@ -1643,14 +1712,36 @@ async fn list_handler(
     )
     .await
     {
-        Ok(response) => match apply_response_context_to_list_response(
-            &resource,
-            response,
-            requested_context.as_deref(),
-        ) {
-            Ok(value) => HttpResponse::Ok().json(value),
-            Err(response) => response,
-        },
+        Ok(mut response) => {
+            if !resource.read_augmentations.is_empty() {
+                let context_fields = match resource.response_context_fields(requested_context.as_deref()) {
+                    Ok(fields) => fields,
+                    Err(error) => return response_projection_error(error),
+                };
+                if let Err(error) = vsr_runtime::read_augment::apply_native_read_augmentations(
+                    &resource,
+                    &state.dynamic_service.resources,
+                    &mut response.items,
+                    context_fields,
+                    &principal.policy,
+                    &user.roles,
+                    is_authenticated,
+                    &state.pool,
+                )
+                .await
+                {
+                    return errors::internal_error(error);
+                }
+            }
+            match apply_response_context_to_list_response(
+                &resource,
+                response,
+                requested_context.as_deref(),
+            ) {
+                Ok(value) => HttpResponse::Ok().json(value),
+                Err(response) => response,
+            }
+        }
         Err(error) => list_plan_error(error),
     }
 }
@@ -1682,13 +1773,35 @@ async fn get_handler(
     state: web::Data<NativeServeState>,
     resource: Arc<DynamicResource>,
 ) -> HttpResponse {
+    let is_authenticated = user.is_some();
     let user = user.unwrap_or_else(anonymous_user_context);
+    let principal = read_principal(&user);
     let requested_context = request_response_context(&req);
     if let Err(response) = require_role(&user, resource.requires_role(AuthorizationAction::Read)) {
         return response;
     }
     match fetch_readable_by_id(&resource, &state, &user, id).await {
-        Ok(Some(item)) => {
+        Ok(Some(mut item)) => {
+            if !resource.read_augmentations.is_empty() {
+                let context_fields = match resource.response_context_fields(requested_context.as_deref()) {
+                    Ok(fields) => fields,
+                    Err(error) => return response_projection_error(error),
+                };
+                if let Err(error) = vsr_runtime::read_augment::apply_native_read_augmentations(
+                    &resource,
+                    &state.dynamic_service.resources,
+                    std::slice::from_mut(&mut item),
+                    context_fields,
+                    &principal.policy,
+                    &user.roles,
+                    is_authenticated,
+                    &state.pool,
+                )
+                .await
+                {
+                    return errors::internal_error(error);
+                }
+            }
             match apply_response_context_to_item(&resource, item, requested_context.as_deref()) {
                 Ok(value) => HttpResponse::Ok().json(value),
                 Err(response) => response,
@@ -1798,7 +1911,29 @@ async fn create_handler(
         return HttpResponse::Created().finish();
     }
     match fetch_readable_by_id(&resource, &state, &effective_user, created_id).await {
-        Ok(Some(item)) => {
+        Ok(Some(mut item)) => {
+            if !resource.read_augmentations.is_empty() {
+                let context_fields =
+                    match resource.response_context_fields(requested_context.as_deref()) {
+                        Ok(fields) => fields,
+                        Err(error) => return response_projection_error(error),
+                    };
+                let effective_principal = read_principal(&effective_user);
+                if let Err(error) = vsr_runtime::read_augment::apply_native_read_augmentations(
+                    &resource,
+                    &state.dynamic_service.resources,
+                    std::slice::from_mut(&mut item),
+                    context_fields,
+                    &effective_principal.policy,
+                    &effective_user.roles,
+                    user.is_some(),
+                    &state.pool,
+                )
+                .await
+                {
+                    return errors::internal_error(error);
+                }
+            }
             match apply_response_context_to_item(&resource, item, requested_context.as_deref()) {
                 Ok(value) => HttpResponse::Created()
                     .append_header(("Location", location))
@@ -5846,5 +5981,145 @@ mod tests {
         let topic: Value = test::read_body_json(topic_res).await;
         assert_eq!(topic["upvote_count"], 0);
         assert_eq!(topic["bookmark_count"], 0);
+    }
+
+    #[actix_web::test]
+    async fn native_serve_read_augmentations_batch_aggregate_exists_and_embed() {
+        let _guard = env_lock().lock().unwrap_or_else(|error| error.into_inner());
+        unsafe {
+            std::env::set_var("JWT_SECRET", TEST_JWT_SECRET);
+            std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
+        }
+
+        let (dynamic_service, state) =
+            build_test_state("read_augmentations_api.eon", false).await;
+        let app = test::init_service(
+            App::new().service(build_api_scope(dynamic_service.clone(), state.clone())),
+        )
+        .await;
+
+        let alice_token = issue_token(10, &["user"]);
+        let bob_token = issue_token(20, &["user"]);
+        let admin_token = issue_token(1, &["admin"]);
+
+        let t1_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/topic")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .set_json(json!({ "title": "Topic One" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(t1_res.status(), StatusCode::CREATED);
+        let t1: Value = test::read_body_json(t1_res).await;
+        let t1_id = t1["id"].as_i64().expect("topic 1 id");
+        assert_eq!(t1["upvote_count"], 0);
+        assert_eq!(t1["viewer_has_upvoted"], false);
+        assert_eq!(t1["comments"], json!([]));
+
+        let t2_res = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/topic")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .set_json(json!({ "title": "Topic Two" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(t2_res.status(), StatusCode::CREATED);
+        let t2: Value = test::read_body_json(t2_res).await;
+        let t2_id = t2["id"].as_i64().expect("topic 2 id");
+
+        for (token, topic_id, kind) in [
+            (&alice_token, t1_id, "upvote"),
+            (&bob_token, t1_id, "upvote"),
+            (&alice_token, t1_id, "bookmark"),
+        ] {
+            let res = test::call_service(
+                &app,
+                test::TestRequest::post()
+                    .uri("/api/topic_engagement")
+                    .insert_header(("Authorization", format!("Bearer {token}")))
+                    .set_json(json!({ "topic_id": topic_id, "engagement_type": kind }))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(res.status(), StatusCode::CREATED);
+        }
+
+        for (body, published) in [
+            ("c1", true),
+            ("c2", true),
+            ("c3-draft", false),
+            ("c4", true),
+        ] {
+            let res = test::call_service(
+                &app,
+                test::TestRequest::post()
+                    .uri("/api/topic_comment")
+                    .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                    .set_json(json!({ "topic_id": t1_id, "body": body, "published": published }))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(res.status(), StatusCode::CREATED);
+        }
+
+        let anon_card_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/topic?context=card&sort=id&order=asc")
+                .to_request(),
+        )
+        .await;
+        assert_eq!(anon_card_res.status(), StatusCode::OK);
+        let anon_card: Value = test::read_body_json(anon_card_res).await;
+        assert_eq!(anon_card["items"][0]["id"], t1_id);
+        assert_eq!(anon_card["items"][0]["upvote_count"], 2);
+        assert_eq!(anon_card["items"][0]["viewer_has_upvoted"], false);
+        assert!(anon_card["items"][0].get("comments").is_none());
+        assert_eq!(anon_card["items"][1]["id"], t2_id);
+        assert_eq!(anon_card["items"][1]["upvote_count"], 0);
+        assert_eq!(anon_card["items"][1]["viewer_has_upvoted"], false);
+
+        let alice_detail_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/topic?context=detail&sort=id&order=asc")
+                .insert_header(("Authorization", format!("Bearer {alice_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(alice_detail_res.status(), StatusCode::OK);
+        let alice_detail: Value = test::read_body_json(alice_detail_res).await;
+        assert_eq!(alice_detail["items"][0]["upvote_count"], 2);
+        assert_eq!(alice_detail["items"][0]["viewer_has_upvoted"], true);
+        let comments = alice_detail["items"][0]["comments"]
+            .as_array()
+            .expect("comments array");
+        assert_eq!(comments.len(), 2);
+        assert_eq!(comments[0]["body"], "c4");
+        assert_eq!(comments[1]["body"], "c2");
+        assert_eq!(alice_detail["items"][1]["comments"], json!([]));
+
+        let admin_item_res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/topic/{t1_id}?context=detail"))
+                .insert_header(("Authorization", format!("Bearer {admin_token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(admin_item_res.status(), StatusCode::OK);
+        let admin_item: Value = test::read_body_json(admin_item_res).await;
+        assert_eq!(admin_item["upvote_count"], 2);
+        assert_eq!(admin_item["viewer_has_upvoted"], false);
+        let admin_comments = admin_item["comments"]
+            .as_array()
+            .expect("admin comments array");
+        assert_eq!(admin_comments.len(), 2);
+        assert_eq!(admin_comments[0]["body"], "c4");
+        assert_eq!(admin_comments[1]["body"], "c3-draft");
     }
 }

@@ -18,23 +18,27 @@ use uuid::Uuid;
 use super::super::model::{
     DbBackend, EnumSpec, FieldSpec, FieldTransform, GeneratedValue, IndexSpec, LengthMode,
     LifecycleHookAction, LifecycleHookConditionSpec, LifecycleHookConditionValue, NumericBound,
-    ResourceActionAssignmentSpec, ResourceActionBehaviorSpec, ResourceActionInputFieldSpec,
-    ResourceActionMethod, ResourceActionSpec, ResourceActionTarget, ResourceActionValueSpec,
+    ReadAggregateOp, ReadAugmentConditionSpec, ReadAugmentSortOrder, ReadAugmentValueSpec,
+    ReadAugmentationKind, ReadAugmentationSpec, ResourceActionAssignmentSpec,
+    ResourceActionBehaviorSpec, ResourceActionInputFieldSpec, ResourceActionMethod,
+    ResourceActionSpec, ResourceActionTarget, ResourceActionValueSpec,
     ResourceAuditActionSelection, ResourceAuditConfig, ResourceLifecycleHookSpec, ResourceSpec,
     ResponseContextSpec, RowPolicies, WriteModelStyle, default_resource_module_ident,
     infer_generated_value, infer_sql_type, is_bool_type, is_integer_sql_type, is_json_array_type,
     is_json_object_type, is_json_type, is_list_field, is_optional_type, is_typed_object_field,
     policy_field_claim_type, sanitize_struct_ident, structured_scalar_kind,
-    supports_declared_index, validate_field_transforms, validate_field_validations,
-    validate_list_config, validate_relations, validate_resource_access, validate_resource_audit,
-    validate_row_policies, validate_sql_identifier,
+    supports_declared_index, supports_field_sort, validate_field_transforms,
+    validate_field_validations, validate_list_config, validate_relations, validate_resource_access,
+    validate_resource_audit, validate_row_policies, validate_sql_identifier,
 };
 use super::documents::{
+    ApiAggregateFieldDocument, ApiEmbedFieldDocument, ApiExistsFieldDocument,
     ApiFieldProjectionDocument, EnumDocument, FieldDocument, FieldTypeDocument, IndexDocument,
     LifecycleHookActionDocument, LifecycleHookDocument, ManyToManyDocument, MixinDocument,
-    PolicyComparisonValueDocument, ResourceActionAssignmentValueDocument,
-    ResourceActionBehaviorDocument, ResourceActionDocument, ResourceAuditActionDocument,
-    ResourceAuditDocument, ResourceDocument, ResponseContextDocument, ScalarType,
+    PolicyComparisonValueDocument, ReadAggregateOpDocument, ReadAugmentSortOrderDocument,
+    ResourceActionAssignmentValueDocument, ResourceActionBehaviorDocument, ResourceActionDocument,
+    ResourceAuditActionDocument, ResourceAuditDocument, ResourceDocument, ResponseContextDocument,
+    ScalarType,
 };
 use super::{
     parse_field_transforms_document,
@@ -243,6 +247,7 @@ pub(super) fn build_resources_with_enums(
     let mut seen_api_names = HashSet::new();
     let mut pending_many_to_many = Vec::with_capacity(resources.len());
     let mut pending_lifecycle_hooks = Vec::with_capacity(resources.len());
+    let mut pending_read_augmentations = Vec::with_capacity(resources.len());
     let mut result = Vec::with_capacity(resources.len());
 
     for resource in resources {
@@ -458,7 +463,7 @@ pub(super) fn build_resources_with_enums(
             ));
         }
 
-        let computed_fields = if has_api_projection_block {
+        let (computed_fields, resource_read_augmentations) = if has_api_projection_block {
             apply_resource_api_projections(
                 &mut fields,
                 resource_api.fields.clone(),
@@ -466,7 +471,7 @@ pub(super) fn build_resources_with_enums(
                 configured_id.as_str(),
             )?
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
 
         let policies = parse_row_policies(resource.policies).map_err(|error| {
@@ -477,9 +482,14 @@ pub(super) fn build_resources_with_enums(
         })?;
         let access = parse_resource_access_document(resource.access)?;
         let audit = parse_resource_audit_document(resource.audit)?;
+        let augmentation_api_names = resource_read_augmentations
+            .iter()
+            .map(|entry| entry.api_name.as_str())
+            .collect::<Vec<_>>();
         let (default_response_context, response_contexts) = build_response_contexts(
             fields.as_slice(),
             computed_fields.as_slice(),
+            augmentation_api_names.as_slice(),
             resource_api.default_context,
             resource_api.contexts,
             struct_name.as_str(),
@@ -497,6 +507,7 @@ pub(super) fn build_resources_with_enums(
             resource.on_create,
             resource.on_delete,
         ));
+        pending_read_augmentations.push((struct_name.clone(), resource_read_augmentations));
 
         result.push(ResourceSpec {
             struct_ident: struct_ident.clone(),
@@ -521,6 +532,7 @@ pub(super) fn build_resources_with_enums(
             on_create: Vec::new(),
             on_delete: Vec::new(),
             computed_fields,
+            read_augmentations: Vec::new(),
             fields,
             write_style: WriteModelStyle::GeneratedStructWithDtos,
             audit,
@@ -564,6 +576,18 @@ pub(super) fn build_resources_with_enums(
     for (resource, (on_create, on_delete)) in result.iter_mut().zip(resolved_lifecycle_hooks) {
         resource.on_create = on_create;
         resource.on_delete = on_delete;
+    }
+
+    let resolved_read_augmentations = result
+        .iter()
+        .zip(pending_read_augmentations.iter())
+        .map(|(resource, (resource_name, documents))| {
+            resolve_read_augmentation_specs(resource, resource_name.as_str(), documents, &result)
+        })
+        .collect::<syn::Result<Vec<_>>>()?;
+
+    for (resource, read_augmentations) in result.iter_mut().zip(resolved_read_augmentations) {
+        resource.read_augmentations = read_augmentations;
     }
 
     for resource in &result {
@@ -1595,36 +1619,52 @@ pub(super) fn supports_computed_template_field(field: &FieldSpec) -> bool {
         && !super::super::model::is_json_array_type(&field.ty)
 }
 
+pub(super) struct PendingReadAugmentation {
+    pub(super) api_name: String,
+    pub(super) kind: PendingReadAugmentationKind,
+}
+
+pub(super) enum PendingReadAugmentationKind {
+    Aggregate(ApiAggregateFieldDocument),
+    Exists(ApiExistsFieldDocument),
+    Embed(ApiEmbedFieldDocument),
+}
+
 pub(super) fn apply_resource_api_projections(
     fields: &mut [FieldSpec],
     projections: Vec<ApiFieldProjectionDocument>,
     resource_name: &str,
     configured_id: &str,
-) -> syn::Result<Vec<super::super::model::ComputedFieldSpec>> {
+) -> syn::Result<(
+    Vec<super::super::model::ComputedFieldSpec>,
+    Vec<PendingReadAugmentation>,
+)> {
     let mut seen_api_names = HashSet::new();
     let mut seen_storage_fields = HashSet::new();
 
     for projection in &projections {
-        match (&projection.from, &projection.template) {
-            (Some(_), None) | (None, Some(_)) => {}
-            (Some(_), Some(_)) => {
-                return Err(syn::Error::new(
-                    Span::call_site(),
-                    format!(
-                        "resource `{resource_name}` api field `{}` cannot set both `from` and `template`",
-                        projection.name
-                    ),
-                ));
-            }
-            (None, None) => {
-                return Err(syn::Error::new(
-                    Span::call_site(),
-                    format!(
-                        "resource `{resource_name}` api field `{}` must set either `from` or `template`",
-                        projection.name
-                    ),
-                ));
-            }
+        let mode_count = usize::from(projection.from.is_some())
+            + usize::from(projection.template.is_some())
+            + usize::from(projection.aggregate.is_some())
+            + usize::from(projection.exists.is_some())
+            + usize::from(projection.embed.is_some());
+        if mode_count > 1 {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "resource `{resource_name}` api field `{}` can only set one of `from`, `template`, `aggregate`, `exists`, or `embed`",
+                    projection.name
+                ),
+            ));
+        }
+        if mode_count == 0 {
+            return Err(syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "resource `{resource_name}` api field `{}` must set one of `from`, `template`, `aggregate`, `exists`, or `embed`",
+                    projection.name
+                ),
+            ));
         }
     }
 
@@ -1679,14 +1719,15 @@ pub(super) fn apply_resource_api_projections(
     }
 
     let mut computed_fields = Vec::new();
+    let mut pending_augmentations = Vec::new();
     let available_fields = fields
         .iter()
         .filter(|field| field.expose_in_api())
         .collect::<Vec<_>>();
-    for projection in projections
-        .into_iter()
-        .filter(|projection| projection.template.is_some())
-    {
+    for projection in projections {
+        if projection.from.is_some() {
+            continue;
+        }
         validate_api_name(
             projection.name.as_str(),
             format!(
@@ -1704,16 +1745,29 @@ pub(super) fn apply_resource_api_projections(
                 ),
             ));
         }
-        let template = projection
-            .template
-            .as_deref()
-            .expect("computed template should exist");
-        computed_fields.push(build_computed_field_spec(
-            projection.name.as_str(),
-            template,
-            available_fields.as_slice(),
-            resource_name,
-        )?);
+        if let Some(template) = projection.template.as_deref() {
+            computed_fields.push(build_computed_field_spec(
+                projection.name.as_str(),
+                template,
+                available_fields.as_slice(),
+                resource_name,
+            )?);
+        } else if let Some(aggregate) = projection.aggregate {
+            pending_augmentations.push(PendingReadAugmentation {
+                api_name: projection.name,
+                kind: PendingReadAugmentationKind::Aggregate(aggregate),
+            });
+        } else if let Some(exists) = projection.exists {
+            pending_augmentations.push(PendingReadAugmentation {
+                api_name: projection.name,
+                kind: PendingReadAugmentationKind::Exists(exists),
+            });
+        } else if let Some(embed) = projection.embed {
+            pending_augmentations.push(PendingReadAugmentation {
+                api_name: projection.name,
+                kind: PendingReadAugmentationKind::Embed(embed),
+            });
+        }
     }
 
     if !fields
@@ -1728,12 +1782,328 @@ pub(super) fn apply_resource_api_projections(
         ));
     }
 
-    Ok(computed_fields)
+    Ok((computed_fields, pending_augmentations))
+}
+
+pub(super) fn resolve_read_augmentation_specs(
+    _source_resource: &ResourceSpec,
+    source_resource_name: &str,
+    pending: &[PendingReadAugmentation],
+    resources: &[ResourceSpec],
+) -> syn::Result<Vec<ReadAugmentationSpec>> {
+    const DEFAULT_EMBED_LIMIT: u32 = 50;
+    const MAX_EMBED_LIMIT: u32 = 500;
+
+    let mut specs = Vec::with_capacity(pending.len());
+    for entry in pending {
+        let context = format!(
+            "resource `{source_resource_name}` api field `{}`",
+            entry.api_name
+        );
+        let (target_selector, where_clauses, kind) = match &entry.kind {
+            PendingReadAugmentationKind::Aggregate(doc) => {
+                let op = match &doc.op {
+                    ReadAggregateOpDocument::Op(op) => *op,
+                    ReadAggregateOpDocument::Raw(raw) => {
+                        ReadAggregateOp::parse(raw).ok_or_else(|| {
+                            syn::Error::new(
+                                Span::call_site(),
+                                format!(
+                                    "{context} aggregate has unsupported op `{raw}`; expected `Count`"
+                                ),
+                            )
+                        })?
+                    }
+                };
+                (
+                    doc.from.as_str(),
+                    &doc.where_clauses,
+                    ReadAugmentationKind::Aggregate { op },
+                )
+            }
+            PendingReadAugmentationKind::Exists(doc) => (
+                doc.from.as_str(),
+                &doc.where_clauses,
+                ReadAugmentationKind::Exists,
+            ),
+            PendingReadAugmentationKind::Embed(doc) => {
+                let limit = doc.limit.unwrap_or(DEFAULT_EMBED_LIMIT);
+                if limit == 0 || limit > MAX_EMBED_LIMIT {
+                    return Err(syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} embed `limit` must be between 1 and {MAX_EMBED_LIMIT} (got {limit})"
+                        ),
+                    ));
+                }
+                let (sort_by, sort_order) = match &doc.sort {
+                    Some(sort) => {
+                        let order = match &sort.order {
+                            Some(ReadAugmentSortOrderDocument::Order(order)) => *order,
+                            Some(ReadAugmentSortOrderDocument::Raw(raw)) => {
+                                ReadAugmentSortOrder::parse(raw).ok_or_else(|| {
+                                    syn::Error::new(
+                                        Span::call_site(),
+                                        format!(
+                                            "{context} embed sort has unsupported order `{raw}`; expected `Asc` or `Desc`"
+                                        ),
+                                    )
+                                })?
+                            }
+                            None => ReadAugmentSortOrder::Asc,
+                        };
+                        (Some(sort.by.clone()), order)
+                    }
+                    None => (None, ReadAugmentSortOrder::Asc),
+                };
+                (
+                    doc.from.as_str(),
+                    &doc.where_clauses,
+                    ReadAugmentationKind::Embed {
+                        sort_by,
+                        sort_order,
+                        limit,
+                    },
+                )
+            }
+        };
+
+        let target_resource = resolve_resource_selector(
+            resources,
+            target_selector,
+            format!("{context} `from`").as_str(),
+        )?;
+
+        if let ReadAugmentationKind::Embed {
+            sort_by: Some(sort_field_name),
+            ..
+        } = &kind
+        {
+            let sort_field = target_resource
+                .find_field(sort_field_name.as_str())
+                .ok_or_else(|| {
+                    syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} embed `sort.by` references unknown field `{sort_field_name}` on `{}`",
+                            target_resource.struct_ident
+                        ),
+                    )
+                })?;
+            if !supports_field_sort(sort_field) {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} embed `sort.by` field `{sort_field_name}` on `{}` is not sortable",
+                        target_resource.struct_ident
+                    ),
+                ));
+            }
+        }
+
+        let mut join_field: Option<String> = None;
+        let mut conditions = Vec::new();
+        for (field_name, raw_value) in where_clauses {
+            validate_sql_identifier(
+                field_name.as_str(),
+                Span::call_site(),
+                "read augmentation where field",
+            )?;
+            let target_field = target_resource
+                .find_field(field_name.as_str())
+                .ok_or_else(|| {
+                    syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} `where` references unknown field `{field_name}` on `{}`",
+                            target_resource.struct_ident
+                        ),
+                    )
+                })?;
+            if is_list_field(target_field) || is_typed_object_field(target_field) {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} `where` field `{field_name}` on `{}` must be a scalar field",
+                        target_resource.struct_ident
+                    ),
+                ));
+            }
+
+            if let PolicyComparisonValueDocument::String(raw_str) = raw_value
+                && raw_str.starts_with('$')
+            {
+                if raw_str == "$id" {
+                    if is_bool_type(&target_field.ty)
+                        || !is_integer_sql_type(&target_field.sql_type)
+                    {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` `$id` join field `{field_name}` on `{}` must be an integer field (`I32` or `I64`)",
+                                target_resource.struct_ident
+                            ),
+                        ));
+                    }
+                    if join_field.is_some() {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` can only bind `$id` to one join field"
+                            ),
+                        ));
+                    }
+                    join_field = Some(field_name.clone());
+                    continue;
+                } else if raw_str == "$user.id" {
+                    if is_bool_type(&target_field.ty)
+                        || !is_integer_sql_type(&target_field.sql_type)
+                    {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` `$user.id` field `{field_name}` on `{}` must be an integer field (`I32` or `I64`)",
+                                target_resource.struct_ident
+                            ),
+                        ));
+                    }
+                    conditions.push(ReadAugmentConditionSpec {
+                        field: field_name.clone(),
+                        value: ReadAugmentValueSpec::UserId,
+                    });
+                    continue;
+                } else if let Some(claim_name) = raw_str.strip_prefix("$claim.") {
+                    if claim_name.trim().is_empty() {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!("{context} `where` claim substitution cannot be empty"),
+                        ));
+                    }
+                    if policy_field_claim_type(&target_field.ty).is_none()
+                        && !is_integer_sql_type(&target_field.sql_type)
+                    {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` `$claim.{claim_name}` field `{field_name}` on `{}` must be a string, integer, or boolean field",
+                                target_resource.struct_ident
+                            ),
+                        ));
+                    }
+                    conditions.push(ReadAugmentConditionSpec {
+                        field: field_name.clone(),
+                        value: ReadAugmentValueSpec::Claim(claim_name.to_owned()),
+                    });
+                    continue;
+                } else {
+                    return Err(syn::Error::new(
+                        Span::call_site(),
+                        format!(
+                            "{context} `where` uses unsupported substitution `{raw_str}`; expected `$id`, `$user.id`, or `$claim.<name>`"
+                        ),
+                    ));
+                }
+            }
+
+            let literal = if is_bool_type(&target_field.ty) {
+                match raw_value {
+                    PolicyComparisonValueDocument::Bool(value) => {
+                        ReadAugmentValueSpec::Bool(*value)
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` for boolean field `{field_name}` must use a boolean literal"
+                            ),
+                        ));
+                    }
+                }
+            } else if is_integer_sql_type(&target_field.sql_type) {
+                match raw_value {
+                    PolicyComparisonValueDocument::Integer(value) => {
+                        ReadAugmentValueSpec::Integer(*value)
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` for integer field `{field_name}` must use an integer literal"
+                            ),
+                        ));
+                    }
+                }
+            } else if matches!(
+                policy_field_claim_type(&target_field.ty),
+                Some(vsr_runtime::auth::settings::AuthClaimType::String)
+            ) {
+                match raw_value {
+                    PolicyComparisonValueDocument::String(value) => {
+                        if let Some(enum_values) = target_field.enum_values.as_deref()
+                            && !enum_values.iter().any(|variant| variant == value)
+                        {
+                            return Err(syn::Error::new(
+                                Span::call_site(),
+                                format!(
+                                    "{context} `where` value `{value}` is not a valid variant of enum field `{field_name}`"
+                                ),
+                            ));
+                        }
+                        ReadAugmentValueSpec::String(value.clone())
+                    }
+                    _ => {
+                        return Err(syn::Error::new(
+                            Span::call_site(),
+                            format!(
+                                "{context} `where` for string field `{field_name}` must use a string literal"
+                            ),
+                        ));
+                    }
+                }
+            } else {
+                return Err(syn::Error::new(
+                    Span::call_site(),
+                    format!(
+                        "{context} `where` field `{field_name}` on `{}` must be a scalar string, enum, integer, or boolean field",
+                        target_resource.struct_ident
+                    ),
+                ));
+            };
+
+            conditions.push(ReadAugmentConditionSpec {
+                field: field_name.clone(),
+                value: literal,
+            });
+        }
+
+        let join_field = join_field.ok_or_else(|| {
+            syn::Error::new(
+                Span::call_site(),
+                format!(
+                    "{context} `where` must bind one integer field on `{}` to `\"$id\"`",
+                    target_resource.struct_ident
+                ),
+            )
+        })?;
+
+        specs.push(ReadAugmentationSpec {
+            api_name: entry.api_name.clone(),
+            target_resource: target_resource.struct_ident.to_string(),
+            target_table: target_resource.table_name.clone(),
+            target_id_column: target_resource.id_field.clone(),
+            join_field,
+            conditions,
+            kind,
+        });
+    }
+
+    Ok(specs)
 }
 
 pub(super) fn build_response_contexts(
     fields: &[FieldSpec],
     computed_fields: &[super::super::model::ComputedFieldSpec],
+    augmentation_api_names: &[&str],
     default_context: Option<String>,
     contexts: Vec<ResponseContextDocument>,
     resource_name: &str,
@@ -1774,6 +2144,9 @@ pub(super) fn build_response_contexts(
                 && !computed_fields
                     .iter()
                     .any(|field| field.api_name == field_name)
+                && !augmentation_api_names
+                    .iter()
+                    .any(|api_name| *api_name == field_name)
             {
                 return Err(syn::Error::new(
                     Span::call_site(),

@@ -9,7 +9,8 @@ use crate::{
     },
     field::RuntimeField,
     model::{
-        ComputedFieldSpec, DbBackend, ResourceAuditActionSelection, ResourceLifecycleHookSpec,
+        ComputedFieldSpec, DbBackend, ReadAugmentationSpec, ResourceAuditActionSelection,
+        ResourceLifecycleHookSpec,
     },
 };
 
@@ -55,6 +56,8 @@ pub struct RuntimeResource {
     pub response_contexts: HashMap<String, Vec<String>>,
     /// Public computed fields.
     pub computed_fields: Vec<ComputedFieldSpec>,
+    /// Batched read-side API field augmentations (`aggregate`, `exists`, `embed`).
+    pub read_augmentations: Vec<ReadAugmentationSpec>,
     /// Create-time field rules.
     pub create_fields: Vec<RuntimeCreateFieldRule>,
     /// Fields writable during update.

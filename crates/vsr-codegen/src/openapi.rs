@@ -2101,6 +2101,12 @@ fn response_object_schema(resource: &ResourceSpec) -> Value {
     for field in &resource.computed_fields {
         properties.insert(field.api_name.clone(), computed_field_schema(field));
     }
+    for augmentation in &resource.read_augmentations {
+        properties.insert(
+            augmentation.api_name.clone(),
+            read_augmentation_schema(augmentation),
+        );
+    }
 
     if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
         for field in &resource.computed_fields {
@@ -2108,19 +2114,48 @@ fn response_object_schema(resource: &ResourceSpec) -> Value {
                 required.push(json!(field.api_name));
             }
         }
+        for augmentation in &resource.read_augmentations {
+            required.push(json!(augmentation.api_name));
+        }
     } else {
-        let required = resource
+        let mut required = resource
             .computed_fields
             .iter()
             .filter(|field| !field.optional)
             .map(|field| json!(field.api_name))
             .collect::<Vec<_>>();
+        required.extend(
+            resource
+                .read_augmentations
+                .iter()
+                .map(|augmentation| json!(augmentation.api_name)),
+        );
         if !required.is_empty() {
             schema["required"] = Value::Array(required);
         }
     }
 
     schema
+}
+
+fn read_augmentation_schema(augmentation: &super::model::ReadAugmentationSpec) -> Value {
+    match &augmentation.kind {
+        super::model::ReadAugmentationKind::Aggregate {
+            op: super::model::ReadAggregateOp::Count,
+        } => json!({
+            "type": "integer",
+            "format": "int64",
+        }),
+        super::model::ReadAugmentationKind::Exists => json!({
+            "type": "boolean",
+        }),
+        super::model::ReadAugmentationKind::Embed { .. } => json!({
+            "type": "array",
+            "items": {
+                "$ref": format!("#/components/schemas/{}", augmentation.target_resource),
+            },
+        }),
+    }
 }
 
 fn computed_field_schema(field: &ComputedFieldSpec) -> Value {
@@ -4126,5 +4161,36 @@ mod tests {
             json!([]),
             "authenticated create with value_or_null should keep bearer security"
         );
+    }
+
+    #[test]
+    fn renders_openapi_read_augmentations_in_response_schema_only() {
+        let service = load_service_from_path(&fixture_path("read_augmentations_api.eon"))
+            .expect("fixture should parse");
+        let json = render_service_openapi_json(
+            &service,
+            &OpenApiSpecOptions::new("Read Augmentations API", "1.0.0", "/api"),
+        )
+        .expect("openapi should render");
+        let document: Value = serde_json::from_str(&json).expect("json should parse");
+
+        let topic_props = &document["components"]["schemas"]["Topic"]["properties"];
+        assert_eq!(
+            topic_props["upvote_count"],
+            json!({ "type": "integer", "format": "int64" })
+        );
+        assert_eq!(topic_props["viewer_has_upvoted"], json!({ "type": "boolean" }));
+        assert_eq!(
+            topic_props["comments"],
+            json!({
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/TopicComment" }
+            })
+        );
+
+        let create_props = &document["components"]["schemas"]["TopicCreate"]["properties"];
+        assert!(create_props.get("upvote_count").is_none());
+        assert!(create_props.get("viewer_has_upvoted").is_none());
+        assert!(create_props.get("comments").is_none());
     }
 }

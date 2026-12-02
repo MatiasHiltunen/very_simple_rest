@@ -403,6 +403,118 @@ pub struct ComputedFieldSpec {
     pub parts: Vec<ComputedFieldPart>,
 }
 
+/// Sort direction for embedded read augmentations.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
+pub enum ReadAugmentSortOrder {
+    /// Ascending order.
+    #[default]
+    Asc,
+    /// Descending order.
+    Desc,
+}
+
+impl ReadAugmentSortOrder {
+    /// Parse a sort direction from its service-schema spelling.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "asc" => Some(Self::Asc),
+            "desc" => Some(Self::Desc),
+            _ => None,
+        }
+    }
+
+    /// SQL keyword for the sort direction.
+    pub fn sql(self) -> &'static str {
+        match self {
+            Self::Asc => "ASC",
+            Self::Desc => "DESC",
+        }
+    }
+}
+
+/// Value source or scalar literal in a read augmentation `where` predicate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadAugmentValueSpec {
+    /// Matches the parent row's primary key (`$id`).
+    ParentId,
+    /// Matches the authenticated caller's numeric user ID (`$user.id`).
+    UserId,
+    /// Matches a typed JWT claim (`$claim.<name>`).
+    Claim(String),
+    /// Fixed string or enum literal.
+    String(String),
+    /// Fixed integer literal.
+    Integer(i64),
+    /// Fixed boolean literal.
+    Bool(bool),
+}
+
+/// Equality predicate on a target column in a read augmentation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadAugmentConditionSpec {
+    /// Target SQL column name.
+    pub field: String,
+    /// Required value source or literal.
+    pub value: ReadAugmentValueSpec,
+}
+
+/// Aggregation operator for an `aggregate` API field.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+pub enum ReadAggregateOp {
+    /// Count matching rows (`COUNT(*)`).
+    Count,
+}
+
+impl ReadAggregateOp {
+    /// Parse an aggregation operator from its service-schema spelling.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "count" => Some(Self::Count),
+            _ => None,
+        }
+    }
+}
+
+/// Kind of secondary read augmentation attached to an API response field.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadAugmentationKind {
+    /// Batched `SELECT <join_col>, COUNT(*) ... GROUP BY <join_col>`.
+    Aggregate {
+        /// Aggregation operator.
+        op: ReadAggregateOp,
+    },
+    /// Batched `SELECT DISTINCT <join_col> ...` producing a boolean per parent row.
+    Exists,
+    /// Batched single-level relation embed producing an array of target objects per parent row.
+    Embed {
+        /// Optional sort column on the target table.
+        sort_by: Option<String>,
+        /// Sort direction (defaults to `Asc`).
+        sort_order: ReadAugmentSortOrder,
+        /// Per-parent maximum number of embedded items.
+        limit: u32,
+    },
+}
+
+/// Compiled read-side API field augmentation (`aggregate`, `exists`, or `embed`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadAugmentationSpec {
+    /// Public API response field name.
+    pub api_name: String,
+    /// Target resource struct name.
+    pub target_resource: String,
+    /// Target SQL table name.
+    pub target_table: String,
+    /// Target SQL primary-key column name.
+    pub target_id_column: String,
+    /// Target SQL column bound to `$id` for batched `IN (...)` lookup.
+    pub join_field: String,
+    /// Additional `where` predicates (excluding the `join_field = $id` binding).
+    pub conditions: Vec<ReadAugmentConditionSpec>,
+    /// Augmentation operation (`Aggregate`, `Exists`, or `Embed`).
+    pub kind: ReadAugmentationKind,
+}
+
 /// Counter mutation performed by a declarative lifecycle hook.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
 pub enum LifecycleHookAction {

@@ -203,12 +203,15 @@ The optional `api` block lets a resource expose a different public field surface
 
 ## Computed API Fields
 
-Computed API fields are response-only fields declared inside `resources[].api.fields`. They are not writable, sortable, or filterable, and they do not affect migrations.
+Computed and augmented API fields are response-only fields declared inside `resources[].api.fields`. They are not writable, sortable, or filterable, and they do not affect migrations. Secondary read augmentations (`aggregate`, `exists`, `embed`) run as batched queries (zero N+1), honor the target resource's read access and row policies, and are skipped completely when excluded by an active response context.
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
-| resources[].api.fields[].from | String | None | No | Storage field name | Maps one public API field name to one storage field. Exactly one of `from` or `template` must be set. |
+| resources[].api.fields[].from | String | None | No | Storage field name | Maps one public API field name to one storage field. Exactly one of `from`, `template`, `aggregate`, `exists`, or `embed` must be set. |
 | resources[].api.fields[].template | String | None | No | Template string like `/posts/{slug}` | Interpolates already-exposed scalar API fields by name. If any referenced field is nullable and resolves to `null`, the computed field becomes `null`. |
+| resources[].api.fields[].aggregate | { from, op, where } | None | No | `from`: resource name/table; `op`: `Count`; `where`: map with one `"$id"` join binding plus optional scalar literals, `"$user.id"`, or `"$claim.&lt;name&gt;"` | Computes a batched `COUNT(*)` per parent row (`integer` / `int64` in OpenAPI). Returns `0` when no rows match or the target read policy denies access. |
+| resources[].api.fields[].exists | { from, where } | None | No | `from`: resource name/table; `where`: map with one `"$id"` join binding plus optional scalar literals, `"$user.id"`, or `"$claim.&lt;name&gt;"` | Computes a batched boolean per parent row (`boolean` in OpenAPI), such as `viewer_has_upvoted`. Returns `false` for anonymous callers when `where` references `"$user.id"` or a missing `"$claim.&lt;name&gt;"`. |
+| resources[].api.fields[].embed | { from, where, sort?, limit? } | None | No | `from`: resource name/table; `where`: map with `"$id"` binding; `sort`: `{ by, order?: Asc \| Desc }`; `limit`: `1..=500` (default `50`) | Embeds a single-level sorted, capped array of target resource objects (`array` of `$ref` in OpenAPI) using one batched query per response. Pair with `api.contexts` (for example `card` vs `detail`) so list endpoints skip embedding when not requested. |
 
 ## Response Contexts
 
