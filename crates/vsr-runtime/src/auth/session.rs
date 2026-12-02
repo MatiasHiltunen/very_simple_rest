@@ -40,33 +40,19 @@ impl SessionCookiePolicy {
     /// Reject ambiguous names, attribute injection and insecure cookie prefixes.
     /// Apply this to programmatic configuration as well as parsed configuration.
     pub fn validate(&self) -> Result<(), AccountError> {
-        let names = [&self.request.session_name, &self.request.csrf_cookie_name];
-        if names[0] == names[1]
-            || names.iter().any(|name| {
-                name.is_empty()
-                    || !name.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || b"!#$&'*+-.^_`|~".contains(&byte)
-                    })
-                    || (name.starts_with("__Host-") && (!self.secure || self.path != "/"))
-                    || (name.starts_with("__Secure-") && !self.secure)
-            })
-            || !self.path.starts_with('/')
-            || !self
-                .path
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() && !b";?#\\".contains(&byte))
-            || (self.same_site == SessionSameSite::None && !self.secure)
-        {
-            return Err(AccountError::Configuration);
-        }
-        // Percent escapes in names are intentionally unsupported: request cookie
-        // parsing decodes names once, so literal escaped names cannot round-trip.
-        let header = http::header::HeaderName::from_bytes(self.request.csrf_header_name.as_bytes())
-            .map_err(|_| AccountError::Configuration)?;
-        if matches!(header.as_str(), "cookie" | "set-cookie" | "authorization") {
-            return Err(AccountError::Configuration);
-        }
-        Ok(())
+        let settings = super::settings::SessionCookieSettings {
+            name: self.request.session_name.clone(),
+            csrf_cookie_name: self.request.csrf_cookie_name.clone(),
+            csrf_header_name: self.request.csrf_header_name.clone(),
+            path: self.path.clone(),
+            secure: self.secure,
+            same_site: match self.same_site {
+                SessionSameSite::Lax => super::settings::SessionCookieSameSite::Lax,
+                SessionSameSite::None => super::settings::SessionCookieSameSite::None,
+                SessionSameSite::Strict => super::settings::SessionCookieSameSite::Strict,
+            },
+        };
+        settings.validate().map_err(|_| AccountError::Configuration)
     }
 
     fn cookie(&self, name: &str, value: &str, http_only: bool, age: i64) -> String {

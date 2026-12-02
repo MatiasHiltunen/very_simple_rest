@@ -13,11 +13,11 @@ use super::{
     derive_parser,
     model::{ResourceSpec, ServiceSpec, sanitize_module_ident},
 };
-use crate::database::DatabaseConfig;
-use crate::logging::LoggingConfig;
-use crate::runtime::RuntimeConfig;
-use crate::storage::StorageConfig;
-use crate::tls::TlsConfig;
+use vsr_runtime::database::DatabaseConfig;
+use vsr_runtime::logging::LoggingConfig;
+use vsr_runtime::runtime::RuntimeConfig;
+use vsr_runtime::storage::StorageConfig;
+use vsr_runtime::tls::TlsConfig;
 
 pub fn load_derive_service_from_path(path: &Path) -> syn::Result<ServiceSpec> {
     let mut rust_files = collect_rust_files(path)?;
@@ -69,15 +69,15 @@ pub fn load_derive_service_from_path(path: &Path) -> syn::Result<ServiceSpec> {
         module_ident: sanitize_module_ident(module_name, Span::call_site()),
         enums: Vec::new(),
         resources,
-        authorization: crate::authorization::AuthorizationContract::default(),
+        authorization: vsr_runtime::authz::model::AuthorizationContract::default(),
         static_mounts: Vec::new(),
         storage: StorageConfig::default(),
         database: DatabaseConfig::default(),
         build: BuildConfig::default(),
-        clients: crate::compiler::ClientsConfig::default(),
+        clients: crate::ClientsConfig::default(),
         logging: LoggingConfig::default(),
         runtime: RuntimeConfig::default(),
-        security: crate::security::SecurityConfig::default(),
+        security: vsr_runtime::security::SecurityConfig::default(),
         tls: TlsConfig::default(),
     })
 }

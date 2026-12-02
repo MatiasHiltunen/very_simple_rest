@@ -63,6 +63,7 @@ jobs:
         run: >-
           cargo package
           -p vsr-core -p vsr_schema_doc -p vsr-runtime
+          -p vsr-codegen -p vsr-ops
           -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra
           --no-verify --locked
 
@@ -172,6 +173,8 @@ jobs:
           publish_and_wait vsr-core
           publish_and_wait vsr_schema_doc
           publish_and_wait vsr-runtime
+          publish_and_wait vsr-codegen
+          publish_and_wait vsr-ops
           publish_and_wait rest_macro_core --features codegen,turso-local
           publish_and_wait rest_macro
           publish_and_wait very_simple_rest

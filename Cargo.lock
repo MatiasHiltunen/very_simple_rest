@@ -4972,8 +4972,8 @@ dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "rest_macro_core",
  "syn 3.0.5",
+ "vsr-codegen",
 ]
 
 [[package]]
@@ -4990,17 +4990,13 @@ dependencies = [
  "dotenvy",
  "either",
  "env_logger",
- "eon",
  "futures-core",
  "futures-util",
- "heck",
  "hex",
  "jsonwebtoken",
  "lettre",
  "log",
  "percent-encoding",
- "proc-macro2",
- "quote",
  "rand 0.10.2",
  "reqwest",
  "rust_decimal",
@@ -5009,14 +5005,13 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "sqlx",
- "syn 3.0.5",
  "tempfile",
  "tokio",
  "url",
  "uuid",
+ "vsr-codegen",
  "vsr-core",
  "vsr-runtime",
- "vsr_schema_doc",
 ]
 
 [[package]]
@@ -7018,12 +7013,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
 
 [[package]]
+name = "vsr-codegen"
+version = "0.1.11"
+dependencies = [
+ "chrono",
+ "eon",
+ "heck",
+ "http 1.5.0",
+ "proc-macro2",
+ "quote",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "syn 3.0.5",
+ "url",
+ "uuid",
+ "vsr-core",
+ "vsr-runtime",
+ "vsr_schema_doc",
+]
+
+[[package]]
 name = "vsr-core"
 version = "0.1.11"
 dependencies = [
  "chrono",
  "metrics",
  "tracing",
+]
+
+[[package]]
+name = "vsr-ops"
+version = "0.1.11"
+dependencies = [
+ "rand 0.10.2",
+ "rcgen",
+ "vsr-codegen",
+ "vsr-core",
+ "vsr-runtime",
 ]
 
 [[package]]
@@ -7043,6 +7070,7 @@ dependencies = [
  "cookie",
  "dotenvy",
  "dunce",
+ "env_logger",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -7114,7 +7142,6 @@ dependencies = [
  "object_store",
  "prettyplease 0.3.0",
  "rand 0.10.2",
- "rcgen",
  "regex",
  "reqwest",
  "rest_macro_core",
@@ -7128,6 +7155,7 @@ dependencies = [
  "url",
  "uuid",
  "vsr-core",
+ "vsr-ops",
  "vsr-runtime",
  "vsr_schema_doc",
  "windows-sys 0.61.2",

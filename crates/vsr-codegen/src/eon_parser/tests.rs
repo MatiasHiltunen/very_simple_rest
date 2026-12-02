@@ -4062,7 +4062,15 @@ fn session_configuration_uses_shared_runtime_validation() {
         let security = parse_security_document(document.security, Span::call_site()).unwrap();
         let error = validate_security_config(&security, Span::call_site()).unwrap_err();
         assert!(error.to_string().contains("security.auth.session_cookie"));
-        assert!(crate::auth::builtin_session_presentation(&security.auth).is_err());
+        assert!(
+            security
+                .auth
+                .session_cookie
+                .as_ref()
+                .expect("session cookie configured")
+                .validate()
+                .is_err()
+        );
     }
     let document = parse_document(r#"security: { auth: { session_cookie: {
         name: "__Host-session", csrf_cookie_name: "__Host-csrf", path: "/", secure: true
@@ -4070,7 +4078,15 @@ fn session_configuration_uses_shared_runtime_validation() {
     resources: []"#);
     let security = parse_security_document(document.security, Span::call_site()).unwrap();
     validate_security_config(&security, Span::call_site()).unwrap();
-    assert!(crate::auth::builtin_session_presentation(&security.auth).is_ok());
+    assert!(
+        security
+            .auth
+            .session_cookie
+            .as_ref()
+            .expect("session cookie configured")
+            .validate()
+            .is_ok()
+    );
 }
 
 #[test]
@@ -4779,7 +4795,7 @@ fn parses_storage_backends_and_public_mounts_from_eon() {
     assert_eq!(storage.public_mounts[0].key_prefix, "public");
     assert_eq!(
         storage.public_mounts[0].cache,
-        crate::static_files::StaticCacheProfile::Immutable
+        vsr_runtime::static_config::StaticCacheProfile::Immutable
     );
 }
 

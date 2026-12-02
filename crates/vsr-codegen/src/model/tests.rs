@@ -8,9 +8,9 @@ use super::{
     GeneratedTemporalKind, GeneratedValue, generated_temporal_kind_for_field,
     validate_security_config,
 };
-use crate::auth::{AuthJwtAlgorithm, AuthJwtSettings, AuthJwtVerificationKey, AuthSettings};
-use crate::secret::SecretRef;
-use crate::security::SecurityConfig;
+use vsr_runtime::auth::settings::{AuthJwtAlgorithm, AuthJwtSettings, AuthJwtVerificationKey, AuthSettings};
+use vsr_runtime::config_secret::SecretRef;
+use vsr_runtime::security::SecurityConfig;
 use proc_macro2::Span;
 use syn::parse_str;
 

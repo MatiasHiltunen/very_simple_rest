@@ -6,6 +6,8 @@ members = [
     # ── New layered architecture (target state) ───────────────────────────
     "crates/vsr-core",          # Foundational traits, errors, secret/db/clock
     "crates/vsr-runtime",       # HTTP, auth, authz, storage, audit trait seams
+    "crates/vsr-codegen",       # EON parser, semantic IR, migrations, OpenAPI, Rust codegen
+    "crates/vsr-ops",           # Operational helpers: TLS, env templates, platform utilities
 
     # ── Existing crates (being migrated incrementally) ────────────────────
     "crates/rest_api_cli",
@@ -46,6 +48,8 @@ panic = "warn"
 # ── New VSR crates ──────────────────────────────────────────────────────
 vsr-core = { path = "crates/vsr-core", version = "0.1.11" }
 vsr-runtime = { path = "crates/vsr-runtime", version = "0.1.11" }
+vsr-codegen = { path = "crates/vsr-codegen", version = "0.1.11" }
+vsr-ops = { path = "crates/vsr-ops", version = "0.1.11" }
 
 # ── Existing dependencies ───────────────────────────────────────────────
 actix-web = "4"

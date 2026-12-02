@@ -17,7 +17,7 @@ use super::super::model::{
     FieldSpec, PolicyValueSource, ResourceSpec, WriteModelStyle,
     base_type, is_optional_type, structured_scalar_kind,
 };
-use crate::authorization::AuthorizationContract;
+use vsr_runtime::authz::model::AuthorizationContract;
 
 use super::{
     // from codegen.rs parent

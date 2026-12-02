@@ -7,9 +7,9 @@
 
 use syn::Type;
 
-use crate::auth::AuthClaimType;
-use crate::database::{DatabaseEngine, sqlite_url_for_path};
-use crate::security::{DefaultReadAccess, SecurityConfig};
+use vsr_runtime::auth::settings::AuthClaimType;
+use vsr_runtime::database::{DatabaseEngine, sqlite_url_for_path};
+use vsr_runtime::security::{DefaultReadAccess, SecurityConfig};
 
 use super::scalars::{
     DbBackend, GENERATED_DATETIME_ALIAS, GENERATED_DATE_ALIAS, GENERATED_DECIMAL_ALIAS,

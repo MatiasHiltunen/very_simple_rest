@@ -61,6 +61,7 @@ pub mod database;
 pub mod db;
 pub mod field;
 pub mod http;
+pub mod logging;
 pub mod model;
 #[cfg(feature = "native-validation")]
 pub mod native_audit;

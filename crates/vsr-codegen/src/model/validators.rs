@@ -7,18 +7,18 @@
 
 use std::{collections::HashSet, net::IpAddr, str::FromStr};
 
-use actix_web::http::{Method, Uri, header::HeaderName};
+use http::{Method, Uri, header::HeaderName};
 use proc_macro2::Span;
 use syn::Type;
 use url::Url;
 
-use crate::auth::{AuthClaimType, AuthEmailProvider, AuthJwtAlgorithm, SessionCookieSameSite};
-use crate::authorization::AuthorizationContract;
-use crate::logging::LoggingConfig;
-use crate::runtime::RuntimeConfig;
-use crate::secret::SecretRef;
-use crate::security::SecurityConfig;
-use crate::tls::TlsConfig;
+use vsr_runtime::auth::settings::{AuthClaimType, AuthEmailProvider, AuthJwtAlgorithm, SessionCookieSameSite};
+use vsr_runtime::authz::model::AuthorizationContract;
+use vsr_runtime::logging::LoggingConfig;
+use vsr_runtime::runtime::RuntimeConfig;
+use vsr_runtime::config_secret::SecretRef;
+use vsr_runtime::security::SecurityConfig;
+use vsr_runtime::tls::TlsConfig;
 
 use super::helpers::{
     base_type, infer_sql_type, is_bool_type, is_integer_sql_type, is_optional_type,
@@ -883,7 +883,7 @@ fn validate_authorization_hybrid_enforcement(
         }
 
         if config.scope_sources.collection_filter
-            && !config.supports_action(crate::authorization::AuthorizationAction::Read)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Read)
         {
             return Err(syn::Error::new(
                 span,
@@ -894,7 +894,7 @@ fn validate_authorization_hybrid_enforcement(
             ));
         }
         if config.scope_sources.nested_parent
-            && !config.supports_action(crate::authorization::AuthorizationAction::Read)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Read)
         {
             return Err(syn::Error::new(
                 span,
@@ -905,7 +905,7 @@ fn validate_authorization_hybrid_enforcement(
             ));
         }
         if config.scope_sources.create_payload
-            && !config.supports_action(crate::authorization::AuthorizationAction::Create)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Create)
         {
             return Err(syn::Error::new(
                 span,
@@ -916,9 +916,9 @@ fn validate_authorization_hybrid_enforcement(
             ));
         }
         if config.scope_sources.item
-            && !config.supports_action(crate::authorization::AuthorizationAction::Read)
-            && !config.supports_action(crate::authorization::AuthorizationAction::Update)
-            && !config.supports_action(crate::authorization::AuthorizationAction::Delete)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Read)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Update)
+            && !config.supports_action(vsr_runtime::authz::model::AuthorizationAction::Delete)
         {
             return Err(syn::Error::new(
                 span,
@@ -952,7 +952,7 @@ fn validate_authorization_hybrid_enforcement(
             }
 
             match action {
-                crate::authorization::AuthorizationAction::Read => {
+                vsr_runtime::authz::model::AuthorizationAction::Read => {
                     if !read_requires_auth(resource) {
                         return Err(syn::Error::new(
                             span,
@@ -984,7 +984,7 @@ fn validate_authorization_hybrid_enforcement(
                         ));
                     }
                 }
-                crate::authorization::AuthorizationAction::Update => {
+                vsr_runtime::authz::model::AuthorizationAction::Update => {
                     if !resource.policies.has_update_filters() {
                         return Err(syn::Error::new(
                             span,
@@ -1004,7 +1004,7 @@ fn validate_authorization_hybrid_enforcement(
                         ));
                     }
                 }
-                crate::authorization::AuthorizationAction::Delete => {
+                vsr_runtime::authz::model::AuthorizationAction::Delete => {
                     if !resource.policies.has_delete_filters() {
                         return Err(syn::Error::new(
                             span,
@@ -1024,7 +1024,7 @@ fn validate_authorization_hybrid_enforcement(
                         ));
                     }
                 }
-                crate::authorization::AuthorizationAction::Create => {
+                vsr_runtime::authz::model::AuthorizationAction::Create => {
                     if !config.scope_sources.create_payload {
                         return Err(syn::Error::new(
                             span,
@@ -1080,7 +1080,7 @@ fn validate_authorization_hybrid_enforcement(
 }
 
 fn validate_authorization_management_api(
-    config: &crate::authorization::AuthorizationManagementApiConfig,
+    config: &vsr_runtime::authz::model::AuthorizationManagementApiConfig,
     span: Span,
 ) -> syn::Result<()> {
     if config.mount.trim().is_empty() {
@@ -1345,9 +1345,7 @@ pub fn validate_security_config(security: &SecurityConfig, span: Span) -> syn::R
             }
         }
         // Retain field-specific diagnostics above while sharing response constraints.
-        crate::auth::session::cookie_policy(cookie)
-            .validate()
-            .map_err(|_| {
+        cookie.validate().map_err(|_| {
                 syn::Error::new(
                     span,
                     "`security.auth.session_cookie` contains an unsafe or ambiguous cookie name, path, CSRF header or prefix",
@@ -1868,7 +1866,7 @@ pub fn validate_tls_config(tls: &TlsConfig, span: Span) -> syn::Result<()> {
 
 fn validate_rate_limit_rule(
     scope: &str,
-    rule: Option<crate::security::RateLimitRule>,
+    rule: Option<vsr_runtime::security::RateLimitRule>,
     span: Span,
 ) -> syn::Result<()> {
     let Some(rule) = rule else {

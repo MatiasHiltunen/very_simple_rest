@@ -15,7 +15,7 @@ readme = "../../README.md"
 
 [features]
 default = []
-codegen = ["dep:eon", "dep:heck", "dep:proc-macro2", "dep:quote", "dep:syn", "dep:vsr_schema_doc"]
+codegen = ["dep:vsr-codegen"]
 sqlite = ["sqlx/sqlite", "vsr-runtime/sqlite"]
 turso-local = ["vsr-runtime/turso-local", "sqlite"]
 postgres = ["sqlx/postgres", "vsr-runtime/postgres"]
@@ -25,7 +25,8 @@ storage-local = ["vsr-runtime/storage-local"]
 
 [dependencies]
 vsr-core.workspace = true
-vsr-runtime = { workspace = true, features = ["auth-builtin", "tls", "static-actix", "actix-security", "database-sqlx"] }
+vsr-codegen = { workspace = true, optional = true }
+vsr-runtime = { workspace = true, features = ["auth-builtin", "logging-env", "tls", "static-actix", "actix-security", "database-sqlx"] }
 actix-cors.workspace = true
 actix-web.workspace = true
 actix-files.workspace = true
@@ -48,17 +49,11 @@ futures-core = "0.3"
 futures-util = "0.3"
 tokio = { version = "1", features = ["sync"] }
 url = "2"
-eon = { workspace = true, optional = true }
-heck = { workspace = true, optional = true }
-proc-macro2 = { workspace = true, optional = true }
-quote = { workspace = true, optional = true }
-syn = { workspace = true, optional = true }
 uuid.workspace = true
 reqwest = { workspace = true, optional = true }
 lettre = { workspace = true, optional = true }
 sha2.workspace = true
 hex.workspace = true
-vsr_schema_doc = { workspace = true, optional = true }
 
 [dev-dependencies]
 percent-encoding = "2"

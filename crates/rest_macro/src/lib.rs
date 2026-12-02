@@ -1,7 +1,7 @@
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
-use rest_macro_core::compiler;
 use syn::{DeriveInput, LitStr, Path, parse_macro_input};
+use vsr_codegen as compiler;
 
 #[proc_macro_derive(RestApi, attributes(rest_api, require_role, relation, row_policy))]
 pub fn rest_api_macro(input: TokenStream) -> TokenStream {

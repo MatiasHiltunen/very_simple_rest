@@ -1,0 +1,28 @@
+[lints]
+workspace = true
+
+[package]
+name = "vsr-codegen"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "EON schema parser, semantic validator, SQL migration, OpenAPI, and Rust handler codegen for VSR"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+vsr-core.workspace = true
+vsr-runtime.workspace = true
+vsr_schema_doc.workspace = true
+chrono.workspace = true
+eon.workspace = true
+heck.workspace = true
+http = "1"
+proc-macro2.workspace = true
+quote.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+url = "2"
+uuid.workspace = true

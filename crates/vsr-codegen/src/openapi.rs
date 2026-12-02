@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use proc_macro2::Span;
 use serde_json::{Map, Value, json};
 
-use crate::{auth::AuthClaimType, security::DEFAULT_ANON_CLIENT_HEADER_NAME};
+use vsr_runtime::{
+    auth::settings::AuthClaimType,
+    security::DEFAULT_ANON_CLIENT_HEADER_NAME,
+};
 
 use super::model::{
     ComputedFieldSpec, FieldSpec, GeneratedValue, PolicyValueSource, ResourceActionMethod,
@@ -224,7 +227,7 @@ fn render_service_openapi_value(service: &ServiceSpec, options: &OpenApiSpecOpti
     })
 }
 
-fn storage_upload_path_item(upload: &crate::storage::StorageUploadEndpoint) -> Value {
+fn storage_upload_path_item(upload: &vsr_runtime::storage::StorageUploadEndpoint) -> Value {
     let mut post = json!({
         "tags": ["Storage"],
         "summary": format!("Upload file to {}", upload.name),
@@ -2534,7 +2537,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{OpenApiSpecOptions, render_service_openapi_json};
-    use crate::compiler::{load_derive_service_from_path, load_service_from_path};
+    use crate::{load_derive_service_from_path, load_service_from_path};
 
     fn fixture_path(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -2579,6 +2582,7 @@ mod tests {
                 snapshot.display()
             )
         });
+        let expected = expected.replace("\r\n", "\n");
         assert_eq!(
             expected.trim_end_matches('\n'),
             rendered.trim_end_matches('\n'),

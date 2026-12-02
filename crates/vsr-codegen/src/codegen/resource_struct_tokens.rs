@@ -1,4 +1,4 @@
-﻿//! Resource struct token generators and supporting helpers.
+//! Resource struct token generators and supporting helpers.
 //!
 //! Extracted from [`super`] to keep the parent module focused on the
 //! entry-point dispatch functions.
@@ -38,7 +38,7 @@ use super::{
     typed_object_validator_defs, typed_object_validator_ident,
     update_payload_fields,
 };
-use crate::authorization::AuthorizationContract;
+use vsr_runtime::authz::model::AuthorizationContract;
 pub(super) fn resource_struct_tokens(
     resource: &ResourceSpec,
     resources: &[ResourceSpec],

@@ -13,7 +13,7 @@ use quote::{format_ident, quote};
 use syn::Path;
 
 use super::super::model::{PolicyValueSource, ResourceSpec};
-use crate::authorization::AuthorizationContract;
+use vsr_runtime::authz::model::AuthorizationContract;
 
 // Parent-module (codegen.rs) helpers and sibling-module helpers accessed
 // via the parent's glob re-exports. Child modules can call private parent
@@ -867,21 +867,21 @@ pub(super) fn resource_impl_tokens(
         let scope_value = match super::super::model::policy_field_claim_type(&hybrid.scope_field.ty)
             .unwrap_or_else(|| panic!("validated hybrid scope field type is unsupported"))
         {
-            crate::auth::AuthClaimType::I64 => {
+            vsr_runtime::auth::settings::AuthClaimType::I64 => {
                 if super::super::model::is_optional_type(&hybrid.scope_field.ty) {
                     quote!(item.#scope_field_ident.map(|value| value.to_string()))
                 } else {
                     quote!(Some(item.#scope_field_ident.to_string()))
                 }
             }
-            crate::auth::AuthClaimType::Bool => {
+            vsr_runtime::auth::settings::AuthClaimType::Bool => {
                 if super::super::model::is_optional_type(&hybrid.scope_field.ty) {
                     quote!(item.#scope_field_ident.map(|value| value.to_string()))
                 } else {
                     quote!(Some(item.#scope_field_ident.to_string()))
                 }
             }
-            crate::auth::AuthClaimType::String => {
+            vsr_runtime::auth::settings::AuthClaimType::String => {
                 if super::super::model::is_optional_type(&hybrid.scope_field.ty) {
                     quote!(item.#scope_field_ident.clone())
                 } else {
@@ -899,10 +899,10 @@ pub(super) fn resource_impl_tokens(
             match super::super::model::policy_field_claim_type(&hybrid.scope_field.ty)
                 .unwrap_or_else(|| panic!("validated hybrid scope field type is unsupported"))
             {
-                crate::auth::AuthClaimType::I64 | crate::auth::AuthClaimType::Bool => {
+                vsr_runtime::auth::settings::AuthClaimType::I64 | vsr_runtime::auth::settings::AuthClaimType::Bool => {
                     quote!(query.#scope_query_filter_ident.map(|value| value.to_string()))
                 }
-                crate::auth::AuthClaimType::String => {
+                vsr_runtime::auth::settings::AuthClaimType::String => {
                     quote!(query.#scope_query_filter_ident.clone())
                 }
             };
@@ -911,10 +911,10 @@ pub(super) fn resource_impl_tokens(
                 match super::super::model::policy_field_claim_type(&hybrid.scope_field.ty)
                     .unwrap_or_else(|| panic!("validated hybrid scope field type is unsupported"))
                 {
-                    crate::auth::AuthClaimType::I64 | crate::auth::AuthClaimType::Bool => {
+                    vsr_runtime::auth::settings::AuthClaimType::I64 | vsr_runtime::auth::settings::AuthClaimType::Bool => {
                         quote!(item.#scope_field_ident.map(|value| value.to_string()))
                     }
-                    crate::auth::AuthClaimType::String => {
+                    vsr_runtime::auth::settings::AuthClaimType::String => {
                         quote!(item.#scope_field_ident.clone())
                     }
                 };

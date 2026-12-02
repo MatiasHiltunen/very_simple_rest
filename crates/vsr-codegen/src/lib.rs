@@ -1,3 +1,6 @@
+//! EON schema parser, semantic validator, SQL migration, `OpenAPI`, and Rust codegen for VSR.
+#![forbid(unsafe_code)]
+
 mod authorization;
 mod codegen;
 mod derive_parser;
@@ -11,7 +14,7 @@ use proc_macro2::TokenStream;
 use std::path::Path as FsPath;
 use syn::{DeriveInput, LitStr, Path};
 
-pub use crate::storage::{
+pub use vsr_runtime::storage::{
     StorageBackendConfig, StorageBackendKind, StorageConfig, StoragePublicMount,
 };
 pub use authorization::{compile_resource_authorization, compile_service_authorization};

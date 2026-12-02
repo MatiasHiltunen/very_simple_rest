@@ -8,13 +8,13 @@ use proc_macro2::Span;
 use quote::ToTokens;
 use syn::{Ident, Type};
 
-use crate::authorization::AuthorizationContract;
-use crate::database::DatabaseConfig;
-use crate::logging::LoggingConfig;
-use crate::runtime::RuntimeConfig;
-use crate::security::SecurityConfig;
-use crate::storage::StorageConfig;
-use crate::tls::TlsConfig;
+use vsr_runtime::authz::model::AuthorizationContract;
+use vsr_runtime::database::DatabaseConfig;
+use vsr_runtime::logging::LoggingConfig;
+use vsr_runtime::runtime::RuntimeConfig;
+use vsr_runtime::security::SecurityConfig;
+use vsr_runtime::storage::StorageConfig;
+use vsr_runtime::tls::TlsConfig;
 
 pub use vsr_runtime::model::{
     ComputedFieldPart, ComputedFieldSpec, EnumSpec, IndexSpec, ManyToManySpec, ReferentialAction,

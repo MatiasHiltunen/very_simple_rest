@@ -1,4 +1,4 @@
-﻿//! Service-level configuration token generators.
+//! Service-level configuration token generators.
 //!
 //! This module contains functions that emit `proc_macro2::TokenStream` for
 //! service-level setup: database, auth, logging, TLS, runtime, storage,
@@ -10,8 +10,8 @@ use quote::quote;
 use syn::Path;
 
 use super::super::model::ServiceSpec;
-use crate::{
-    authorization::{
+use vsr_runtime::{
+    authz::model::{
         ActionAuthorization, AuthorizationAssignment, AuthorizationCondition,
         AuthorizationExistsCondition, AuthorizationLiteralValue, AuthorizationMatch,
         AuthorizationModel, AuthorizationOperator, AuthorizationValueSource,
@@ -347,20 +347,20 @@ pub(super) fn assignment_tokens(assignment: &AuthorizationAssignment, runtime_cr
 }
 
 pub(super) fn authorization_action_tokens(
-    action: crate::authorization::AuthorizationAction,
+    action: vsr_runtime::authz::model::AuthorizationAction,
     runtime_crate: &Path,
 ) -> TokenStream {
     match action {
-        crate::authorization::AuthorizationAction::Read => {
+        vsr_runtime::authz::model::AuthorizationAction::Read => {
             quote!(#runtime_crate::core::authorization::AuthorizationAction::Read)
         }
-        crate::authorization::AuthorizationAction::Create => {
+        vsr_runtime::authz::model::AuthorizationAction::Create => {
             quote!(#runtime_crate::core::authorization::AuthorizationAction::Create)
         }
-        crate::authorization::AuthorizationAction::Update => {
+        vsr_runtime::authz::model::AuthorizationAction::Update => {
             quote!(#runtime_crate::core::authorization::AuthorizationAction::Update)
         }
-        crate::authorization::AuthorizationAction::Delete => {
+        vsr_runtime::authz::model::AuthorizationAction::Delete => {
             quote!(#runtime_crate::core::authorization::AuthorizationAction::Delete)
         }
     }
@@ -445,15 +445,15 @@ pub(super) fn optional_value_source_tokens(
     }
 }
 
-pub(super) fn auth_claim_type_tokens(ty: crate::auth::AuthClaimType, runtime_crate: &Path) -> TokenStream {
+pub(super) fn auth_claim_type_tokens(ty: vsr_runtime::auth::settings::AuthClaimType, runtime_crate: &Path) -> TokenStream {
     match ty {
-        crate::auth::AuthClaimType::I64 => {
+        vsr_runtime::auth::settings::AuthClaimType::I64 => {
             quote!(#runtime_crate::core::auth::AuthClaimType::I64)
         }
-        crate::auth::AuthClaimType::String => {
+        vsr_runtime::auth::settings::AuthClaimType::String => {
             quote!(#runtime_crate::core::auth::AuthClaimType::String)
         }
-        crate::auth::AuthClaimType::Bool => {
+        vsr_runtime::auth::settings::AuthClaimType::Bool => {
             quote!(#runtime_crate::core::auth::AuthClaimType::Bool)
         }
     }
@@ -731,7 +731,7 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
         let root_dir = Literal::string(&backend.root_dir);
         let resolved_root_dir = Literal::string(&backend.resolved_root_dir);
         let kind = match backend.kind {
-            crate::storage::StorageBackendKind::Local => {
+            vsr_runtime::storage::StorageBackendKind::Local => {
                 quote!(#runtime_crate::core::storage::StorageBackendKind::Local)
             }
         };
@@ -749,13 +749,13 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
         let backend = Literal::string(&mount.backend);
         let key_prefix = Literal::string(&mount.key_prefix);
         let cache = match mount.cache {
-            crate::static_files::StaticCacheProfile::NoStore => {
+            vsr_runtime::static_config::StaticCacheProfile::NoStore => {
                 quote!(#runtime_crate::core::static_files::StaticCacheProfile::NoStore)
             }
-            crate::static_files::StaticCacheProfile::Revalidate => {
+            vsr_runtime::static_config::StaticCacheProfile::Revalidate => {
                 quote!(#runtime_crate::core::static_files::StaticCacheProfile::Revalidate)
             }
-            crate::static_files::StaticCacheProfile::Immutable => {
+            vsr_runtime::static_config::StaticCacheProfile::Immutable => {
                 quote!(#runtime_crate::core::static_files::StaticCacheProfile::Immutable)
             }
         };
@@ -987,7 +987,7 @@ pub(super) fn option_usize_tokens(value: Option<usize>) -> TokenStream {
 }
 
 pub(super) fn option_secret_ref_tokens(
-    value: Option<&crate::secret::SecretRef>,
+    value: Option<&vsr_runtime::config_secret::SecretRef>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {
@@ -999,27 +999,27 @@ pub(super) fn option_secret_ref_tokens(
     }
 }
 
-pub(super) fn secret_ref_tokens(value: &crate::secret::SecretRef, runtime_crate: &Path) -> TokenStream {
+pub(super) fn secret_ref_tokens(value: &vsr_runtime::config_secret::SecretRef, runtime_crate: &Path) -> TokenStream {
     match value {
-        crate::secret::SecretRef::Env { var_name } => {
+        vsr_runtime::config_secret::SecretRef::Env { var_name } => {
             let var_name = Literal::string(var_name);
             quote!(#runtime_crate::core::secret::SecretRef::Env {
                 var_name: #var_name.to_owned(),
             })
         }
-        crate::secret::SecretRef::EnvOrFile { var_name } => {
+        vsr_runtime::config_secret::SecretRef::EnvOrFile { var_name } => {
             let var_name = Literal::string(var_name);
             quote!(#runtime_crate::core::secret::SecretRef::EnvOrFile {
                 var_name: #var_name.to_owned(),
             })
         }
-        crate::secret::SecretRef::SystemdCredential { id } => {
+        vsr_runtime::config_secret::SecretRef::SystemdCredential { id } => {
             let id = Literal::string(id);
             quote!(#runtime_crate::core::secret::SecretRef::SystemdCredential {
                 id: #id.to_owned(),
             })
         }
-        crate::secret::SecretRef::External { provider, locator } => {
+        vsr_runtime::config_secret::SecretRef::External { provider, locator } => {
             let provider = Literal::string(provider);
             let locator = Literal::string(locator);
             quote!(#runtime_crate::core::secret::SecretRef::External {
@@ -1027,7 +1027,7 @@ pub(super) fn secret_ref_tokens(value: &crate::secret::SecretRef, runtime_crate:
                 locator: #locator.to_owned(),
             })
         }
-        crate::secret::SecretRef::File { path } => {
+        vsr_runtime::config_secret::SecretRef::File { path } => {
             let path = Literal::string(&path.to_string_lossy());
             quote!(#runtime_crate::core::secret::SecretRef::File {
                 path: ::std::path::PathBuf::from(#path),
@@ -1037,7 +1037,7 @@ pub(super) fn secret_ref_tokens(value: &crate::secret::SecretRef, runtime_crate:
 }
 
 pub(super) fn option_auth_jwt_tokens(
-    value: Option<&crate::auth::AuthJwtSettings>,
+    value: Option<&vsr_runtime::auth::settings::AuthJwtSettings>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {
@@ -1045,22 +1045,22 @@ pub(super) fn option_auth_jwt_tokens(
             let signing_key = secret_ref_tokens(&value.signing_key, runtime_crate);
             let active_kid = option_string_tokens(value.active_kid.as_deref());
             let algorithm = match value.algorithm {
-                crate::auth::AuthJwtAlgorithm::Hs256 => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::Hs256 => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::Hs256)
                 }
-                crate::auth::AuthJwtAlgorithm::Hs384 => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::Hs384 => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::Hs384)
                 }
-                crate::auth::AuthJwtAlgorithm::Hs512 => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::Hs512 => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::Hs512)
                 }
-                crate::auth::AuthJwtAlgorithm::Es256 => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::Es256 => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::Es256)
                 }
-                crate::auth::AuthJwtAlgorithm::Es384 => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::Es384 => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::Es384)
                 }
-                crate::auth::AuthJwtAlgorithm::EdDsa => {
+                vsr_runtime::auth::settings::AuthJwtAlgorithm::EdDsa => {
                     quote!(#runtime_crate::core::auth::AuthJwtAlgorithm::EdDsa)
                 }
             };
@@ -1088,20 +1088,20 @@ pub(super) fn option_auth_jwt_tokens(
 }
 
 pub(super) fn auth_claim_mappings_tokens(
-    claims: &std::collections::BTreeMap<String, crate::auth::AuthClaimMapping>,
+    claims: &std::collections::BTreeMap<String, vsr_runtime::auth::settings::AuthClaimMapping>,
     runtime_crate: &Path,
 ) -> TokenStream {
     let entries = claims.iter().map(|(claim_name, mapping)| {
         let claim_name = Literal::string(claim_name);
         let column = Literal::string(&mapping.column);
         let ty = match mapping.ty {
-            crate::auth::AuthClaimType::I64 => {
+            vsr_runtime::auth::settings::AuthClaimType::I64 => {
                 quote!(#runtime_crate::core::auth::AuthClaimType::I64)
             }
-            crate::auth::AuthClaimType::String => {
+            vsr_runtime::auth::settings::AuthClaimType::String => {
                 quote!(#runtime_crate::core::auth::AuthClaimType::String)
             }
-            crate::auth::AuthClaimType::Bool => {
+            vsr_runtime::auth::settings::AuthClaimType::Bool => {
                 quote!(#runtime_crate::core::auth::AuthClaimType::Bool)
             }
         };
@@ -1138,7 +1138,7 @@ pub(super) fn vec_string_tokens(values: &[String]) -> TokenStream {
 }
 
 pub(super) fn option_rate_limit_tokens(
-    value: Option<crate::security::RateLimitRule>,
+    value: Option<vsr_runtime::security::RateLimitRule>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {
@@ -1157,7 +1157,7 @@ pub(super) fn option_rate_limit_tokens(
 }
 
 pub(super) fn option_session_cookie_tokens(
-    value: Option<&crate::auth::SessionCookieSettings>,
+    value: Option<&vsr_runtime::auth::settings::SessionCookieSettings>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {
@@ -1168,13 +1168,13 @@ pub(super) fn option_session_cookie_tokens(
             let path = Literal::string(&value.path);
             let secure = value.secure;
             let same_site = match value.same_site {
-                crate::auth::SessionCookieSameSite::Lax => {
+                vsr_runtime::auth::settings::SessionCookieSameSite::Lax => {
                     quote!(#runtime_crate::core::auth::SessionCookieSameSite::Lax)
                 }
-                crate::auth::SessionCookieSameSite::None => {
+                vsr_runtime::auth::settings::SessionCookieSameSite::None => {
                     quote!(#runtime_crate::core::auth::SessionCookieSameSite::None)
                 }
-                crate::auth::SessionCookieSameSite::Strict => {
+                vsr_runtime::auth::settings::SessionCookieSameSite::Strict => {
                     quote!(#runtime_crate::core::auth::SessionCookieSameSite::Strict)
                 }
             };
@@ -1194,7 +1194,7 @@ pub(super) fn option_session_cookie_tokens(
 }
 
 pub(super) fn option_auth_email_tokens(
-    value: Option<&crate::auth::AuthEmailSettings>,
+    value: Option<&vsr_runtime::auth::settings::AuthEmailSettings>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {
@@ -1204,7 +1204,7 @@ pub(super) fn option_auth_email_tokens(
             let reply_to = option_string_tokens(value.reply_to.as_deref());
             let public_base_url = option_string_tokens(value.public_base_url.as_deref());
             let provider = match &value.provider {
-                crate::auth::AuthEmailProvider::Resend {
+                vsr_runtime::auth::settings::AuthEmailProvider::Resend {
                     api_key,
                     api_base_url,
                 } => {
@@ -1217,7 +1217,7 @@ pub(super) fn option_auth_email_tokens(
                         }
                     )
                 }
-                crate::auth::AuthEmailProvider::Smtp { connection_url } => {
+                vsr_runtime::auth::settings::AuthEmailProvider::Smtp { connection_url } => {
                     let connection_url = secret_ref_tokens(connection_url, runtime_crate);
                     quote!(
                         #runtime_crate::core::auth::AuthEmailProvider::Smtp {
@@ -1241,7 +1241,7 @@ pub(super) fn option_auth_email_tokens(
 }
 
 pub(super) fn option_auth_ui_page_tokens(
-    value: Option<&crate::auth::AuthUiPageSettings>,
+    value: Option<&vsr_runtime::auth::settings::AuthUiPageSettings>,
     runtime_crate: &Path,
 ) -> TokenStream {
     match value {

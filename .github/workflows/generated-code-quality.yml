@@ -70,7 +70,7 @@ jobs:
       - name: Test Framework-Neutral Authentication
         run: cargo test -p vsr-runtime --no-default-features --features auth-builtin --lib --locked
       - name: Validate Shared Session Configuration From EON
-        run: cargo test -p rest_macro_core --no-default-features --features sqlite,codegen --lib session_configuration --locked
+        run: cargo test -p vsr-codegen --lib session_configuration --locked
       - name: Test Portable SQLite Fixture Paths
         run: cargo test -p rest_macro_core --no-default-features --features sqlite --lib sqlite_test_support --locked
       - name: Test Account Password Concurrency And Schema Compatibility
@@ -301,13 +301,30 @@ jobs:
         run: >-
           cargo package
           -p vsr-core -p vsr_schema_doc -p vsr-runtime
+          -p vsr-codegen -p vsr-ops
           -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra
           --no-verify --locked
 
       - name: Enforce Strict Clippy On New Architecture Crates
         run: |
-          cargo clippy -p vsr-core -p vsr-runtime --all-features --lib --locked -- -D warnings
-          cargo clippy -p vsr-core -p vsr-runtime --no-default-features --lib --locked -- -D warnings
+          cargo clippy -p vsr-core -p vsr-runtime -p vsr-ops --no-deps --all-features --lib --locked -- -D warnings
+          cargo clippy -p vsr-core -p vsr-runtime -p vsr-ops --no-deps --no-default-features --lib --locked -- -D warnings
+
+      - name: Keep Runtime And CLI Frameworks Out Of Codegen, Proc-Macro, And Ops
+        shell: bash
+        run: |
+          cargo tree -p vsr-codegen -e normal --prefix none --locked > codegen-dependencies.txt
+          if grep -E '^(actix[-_ ]|axum[-_ ]|sqlx[-_ ]|turso[-_ ]|tokio |bcrypt |rustls |jsonwebtoken |reqwest |lettre )' codegen-dependencies.txt; then
+            exit 1
+          fi
+          cargo tree -p rest_macro -e normal --prefix none --locked > proc-macro-dependencies.txt
+          if grep -E '^(actix[-_ ]|axum[-_ ]|sqlx[-_ ]|turso[-_ ]|tokio |bcrypt |rustls |jsonwebtoken |reqwest |lettre |rest_macro_core )' proc-macro-dependencies.txt; then
+            exit 1
+          fi
+          cargo tree -p vsr-ops -e normal --prefix none --locked > ops-dependencies.txt
+          if grep -E '^(actix[-_ ]|axum[-_ ]|sqlx[-_ ]|turso[-_ ]|tokio |clap |dialoguer |colored )' ops-dependencies.txt; then
+            exit 1
+          fi
 
       - name: Keep CLI Prompt And Object Store Out Of Core Runtime Facade
         shell: bash
@@ -330,16 +347,16 @@ jobs:
 
       - name: Verify Representative OpenAPI Parity Surfaces
         run: |
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_with_authorization_management_routes_when_enabled -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_builtin_auth_admin_routes_match_runtime_surface -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_builtin_auth_email_routes_match_runtime_surface -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_builtin_auth_jwks_route_for_asymmetric_jwt -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_storage_upload_paths -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_resource_action_paths -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_api_aliases_for_paths_properties_and_query_parameters -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_resource_api_field_projections -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_field_transform_resource_surface -- --nocapture
-          cargo test -p rest_macro_core --features codegen compiler::openapi::tests::renders_openapi_mixin_expanded_resource_surface -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_with_authorization_management_routes_when_enabled -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_builtin_auth_admin_routes_match_runtime_surface -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_builtin_auth_email_routes_match_runtime_surface -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_builtin_auth_jwks_route_for_asymmetric_jwt -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_storage_upload_paths -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_resource_action_paths -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_api_aliases_for_paths_properties_and_query_parameters -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_resource_api_field_projections -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_field_transform_resource_surface -- --nocapture
+          cargo test -p vsr-codegen openapi::tests::renders_openapi_mixin_expanded_resource_surface -- --nocapture
 
       - name: Verify Representative Spawned-Server Runtime Parity
         run: |

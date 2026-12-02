@@ -234,6 +234,39 @@ impl Default for AuthSettings {
     }
 }
 
+impl SessionCookieSettings {
+    /// Reject ambiguous names, attribute injection, and insecure cookie prefixes.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let names = [&self.name, &self.csrf_cookie_name];
+        if names[0] == names[1]
+            || names.iter().any(|name| {
+                name.is_empty()
+                    || !name.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || b"!#$&'*+-.^_`|~".contains(&byte)
+                    })
+                    || (name.starts_with("__Host-") && (!self.secure || self.path != "/"))
+                    || (name.starts_with("__Secure-") && !self.secure)
+            })
+            || !self.path.starts_with('/')
+            || !self
+                .path
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && !b";?#\\".contains(&byte))
+            || (self.same_site == SessionCookieSameSite::None && !self.secure)
+        {
+            return Err("invalid session cookie settings");
+        }
+        // Percent escapes in names are intentionally unsupported: request cookie
+        // parsing decodes names once, so literal escaped names cannot round-trip.
+        let header = http::header::HeaderName::from_bytes(self.csrf_header_name.as_bytes())
+            .map_err(|_| "invalid CSRF header name")?;
+        if matches!(header.as_str(), "cookie" | "set-cookie" | "authorization") {
+            return Err("reserved CSRF header name");
+        }
+        Ok(())
+    }
+}
+
 impl Default for SessionCookieSettings {
     fn default() -> Self {
         Self {

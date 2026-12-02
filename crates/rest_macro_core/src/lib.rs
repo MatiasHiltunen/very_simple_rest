@@ -20,4 +20,4 @@ pub mod storage;
 pub mod tls;
 
 #[cfg(feature = "codegen")]
-pub mod compiler;
+pub use vsr_codegen as compiler;

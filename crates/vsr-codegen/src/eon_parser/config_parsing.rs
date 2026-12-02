@@ -28,18 +28,19 @@ use super::documents::{
     SecretRefDocument, SecurityAccessDocument, SecurityDocument, SessionCookieDocument,
     TlsDocument, TsClientAutomationDocument,
 };
-use crate::{
-    auth::{
+use vsr_runtime::{
+    auth::settings::{
         AuthClaimMapping, AuthClaimType, AuthEmailProvider, AuthEmailSettings, AuthJwtAlgorithm,
         AuthJwtSettings, AuthJwtVerificationKey, AuthSettings, AuthUiPageSettings,
         SessionCookieSameSite, SessionCookieSettings,
     },
-    authorization::{
+    authz::model::{
         AuthorizationAction, AuthorizationContract, AuthorizationHybridEnforcementConfig,
         AuthorizationHybridResource, AuthorizationHybridScopeSources,
         AuthorizationManagementApiConfig, AuthorizationPermission, AuthorizationScope,
         AuthorizationTemplate, DEFAULT_AUTHORIZATION_MANAGEMENT_MOUNT,
     },
+    config_secret::SecretRef,
     database::{
         DEFAULT_TURSO_LOCAL_ENCRYPTION_KEY_ENV, DatabaseBackupConfig, DatabaseBackupMode,
         DatabaseBackupRetention, DatabaseBackupTarget, DatabaseConfig, DatabaseEngine,
@@ -48,7 +49,6 @@ use crate::{
     },
     logging::{LogTimestampPrecision, LoggingConfig},
     runtime::{CompressionConfig, RuntimeConfig},
-    secret::SecretRef,
     security::{
         AccessSecurity, CorsSecurity, DefaultReadAccess, FrameOptions, HeaderSecurity, Hsts,
         RateLimitRule, RateLimitSecurity, ReferrerPolicy, RequestSecurity, SecurityConfig,

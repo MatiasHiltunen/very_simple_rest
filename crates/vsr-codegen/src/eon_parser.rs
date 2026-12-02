@@ -23,14 +23,15 @@ use super::model::{
     ResourceReadAccess, RoleRequirements, StaticCacheProfile, StaticMode,
 };
 #[cfg(test)]
-use crate::{
-    auth::{
+use vsr_runtime::{
+    auth::settings::{
         AuthClaimMapping, AuthClaimType, AuthEmailProvider, AuthJwtAlgorithm,
         AuthJwtSettings, AuthJwtVerificationKey, SessionCookieSameSite,
     },
-    authorization::{
+    authz::model::{
         AuthorizationAction, AuthorizationContract, DEFAULT_AUTHORIZATION_MANAGEMENT_MOUNT,
     },
+    config_secret::SecretRef,
     database::{
         DEFAULT_TURSO_LOCAL_ENCRYPTION_KEY_ENV, DatabaseBackupMode,
         DatabaseBackupTarget, DatabaseEngine, DatabaseReadRoutingMode,
@@ -38,7 +39,6 @@ use crate::{
     },
     logging::{LogTimestampPrecision, LoggingConfig},
     runtime::RuntimeConfig,
-    secret::SecretRef,
     security::{FrameOptions, Hsts, RateLimitRule, ReferrerPolicy, SecurityConfig},
     storage::{StorageBackendKind, StorageConfig},
     tls::{

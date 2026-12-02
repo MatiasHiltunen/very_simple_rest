@@ -5,7 +5,7 @@ use syn::Path;
 use super::model::{
     ResourceSpec, ServiceSpec, StaticCacheProfile, StaticMode, default_service_database_url,
 };
-use crate::authorization::AuthorizationContract;
+use vsr_runtime::authz::model::AuthorizationContract;
 
 pub fn expand_resource_impl(
     resource: &ResourceSpec,
@@ -75,12 +75,12 @@ fn hybrid_resource_enforcement<'a>(
         scope: &config.scope,
         scope_field,
         create_payload: config
-            .supports_item_action(crate::authorization::AuthorizationAction::Create),
-        item_read: config.supports_item_action(crate::authorization::AuthorizationAction::Read),
+            .supports_item_action(vsr_runtime::authz::model::AuthorizationAction::Create),
+        item_read: config.supports_item_action(vsr_runtime::authz::model::AuthorizationAction::Read),
         collection_read: config.supports_collection_read(),
         nested_read: config.supports_nested_read(),
-        update: config.supports_item_action(crate::authorization::AuthorizationAction::Update),
-        delete: config.supports_item_action(crate::authorization::AuthorizationAction::Delete),
+        update: config.supports_item_action(vsr_runtime::authz::model::AuthorizationAction::Update),
+        delete: config.supports_item_action(vsr_runtime::authz::model::AuthorizationAction::Delete),
     })
 }
 

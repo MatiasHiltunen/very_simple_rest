@@ -44,6 +44,7 @@ thiserror = "2.0"
 dotenvy.workspace = true
 rest_macro_core = { workspace = true, features = ["codegen"] }
 vsr-core = { workspace = true, features = ["telemetry"] }
+vsr-ops.workspace = true
 vsr-runtime = { workspace = true, features = ["http-actix", "native-sqlx"] }
 vsr_schema_doc.workspace = true
 bcrypt.workspace = true
@@ -55,7 +56,6 @@ colored = "3.1"
 rand.workspace = true
 regex = "1.12.3"
 reqwest = { workspace = true, features = ["blocking"] }
-rcgen.workspace = true
 brotli = "9.0.0"
 flate2 = "1.1.0"
 sha2.workspace = true

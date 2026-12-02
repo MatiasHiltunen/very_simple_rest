@@ -498,7 +498,7 @@ mod tests {
     };
 
     use super::{render_service_diff_migration_sql, render_service_migration_sql};
-    use crate::compiler::eon_parser::load_service_from_path;
+    use crate::eon_parser::load_service_from_path;
 
     fn fixture_path(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

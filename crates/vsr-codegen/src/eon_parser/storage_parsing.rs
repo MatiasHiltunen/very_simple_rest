@@ -1,4 +1,4 @@
-﻿use std::{
+use std::{
     collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
 };
@@ -9,7 +9,7 @@ use super::super::model::{
     ResourceSpec, StaticCacheProfile, StaticMode, StaticMountSpec,
 };
 use super::documents::{StaticConfigDocument, StorageDocument};
-use crate::storage::{
+use vsr_runtime::storage::{
     StorageBackendConfig, StorageBackendKind, StorageConfig, StoragePublicMount,
     StorageS3CompatBucket, StorageS3CompatConfig, StorageUploadEndpoint,
 };
@@ -511,11 +511,11 @@ pub(super) fn parse_storage_backend_kind(value: &str) -> syn::Result<StorageBack
 
 pub(super) fn runtime_static_cache_profile(
     value: StaticCacheProfile,
-) -> crate::static_files::StaticCacheProfile {
+) -> vsr_runtime::static_config::StaticCacheProfile {
     match value {
-        StaticCacheProfile::NoStore => crate::static_files::StaticCacheProfile::NoStore,
-        StaticCacheProfile::Revalidate => crate::static_files::StaticCacheProfile::Revalidate,
-        StaticCacheProfile::Immutable => crate::static_files::StaticCacheProfile::Immutable,
+        StaticCacheProfile::NoStore => vsr_runtime::static_config::StaticCacheProfile::NoStore,
+        StaticCacheProfile::Revalidate => vsr_runtime::static_config::StaticCacheProfile::Revalidate,
+        StaticCacheProfile::Immutable => vsr_runtime::static_config::StaticCacheProfile::Immutable,
     }
 }
 

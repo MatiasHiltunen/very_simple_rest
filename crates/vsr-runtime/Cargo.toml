@@ -26,6 +26,7 @@ percent-encoding = "2"
 unicode-segmentation = "1"
 base64.workspace = true
 dotenvy = { workspace = true, optional = true }
+env_logger = { workspace = true, optional = true }
 dunce = { version = "1", optional = true }
 futures-util = { version = "0.3", optional = true }
 log = { workspace = true, optional = true }
@@ -78,6 +79,7 @@ rate-limit-redis = []  # placeholder; implementation added when needed
 
 # ── Observability ──────────────────────────────────────────────────────────────
 tracing = ["dep:tracing", "vsr-core/tracing"]
+logging-env = ["dep:env_logger"]
 
 # ── Database back-ends ───────────────────────────────────────────────────────
 sqlite     = ["vsr-core/sqlite", "database-sqlx", "sqlx/sqlite"]

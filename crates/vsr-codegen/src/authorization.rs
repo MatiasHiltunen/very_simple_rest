@@ -1,8 +1,8 @@
 use heck::ToSnakeCase;
 
-use crate::{
-    auth::AuthClaimType,
-    authorization::{
+use vsr_runtime::{
+    auth::settings::AuthClaimType,
+    authz::model::{
         ActionAuthorization, AuthorizationAction, AuthorizationAssignment, AuthorizationCondition,
         AuthorizationExistsCondition, AuthorizationLiteralValue, AuthorizationMatch,
         AuthorizationModel, AuthorizationOperator, AuthorizationValueSource, ResourceAuthorization,

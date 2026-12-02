@@ -68,6 +68,8 @@ sed -i \
   -e "/^\\[workspace.package\\]/,/^\\[/ s/^version = \".*\"$/version = \"$version\"/" \
   -e "s/^vsr-core = { path = \"crates\\/vsr-core\", version = \".*\" }$/vsr-core = { path = \"crates\\/vsr-core\", version = \"$version\" }/" \
   -e "s/^vsr-runtime = { path = \"crates\\/vsr-runtime\", version = \".*\" }$/vsr-runtime = { path = \"crates\\/vsr-runtime\", version = \"$version\" }/" \
+  -e "s/^vsr-codegen = { path = \"crates\\/vsr-codegen\", version = \".*\" }$/vsr-codegen = { path = \"crates\\/vsr-codegen\", version = \"$version\" }/" \
+  -e "s/^vsr-ops = { path = \"crates\\/vsr-ops\", version = \".*\" }$/vsr-ops = { path = \"crates\\/vsr-ops\", version = \"$version\" }/" \
   -e "s/^rest_macro = { path = \"crates\\/rest_macro\", version = \".*\" }$/rest_macro = { path = \"crates\\/rest_macro\", version = \"$version\" }/" \
   -e "s/^rest_macro_core = { path = \"crates\\/rest_macro_core\", version = \".*\" }$/rest_macro_core = { path = \"crates\\/rest_macro_core\", version = \"$version\" }/" \
   -e "s/^vsr_schema_doc = { path = \"crates\\/vsr_schema_doc\", version = \".*\" }$/vsr_schema_doc = { path = \"crates\\/vsr_schema_doc\", version = \"$version\" }/" \
@@ -93,6 +95,7 @@ npm run generate:vsr-schema
 
 cargo package \
   -p vsr-core -p vsr_schema_doc -p vsr-runtime \
+  -p vsr-codegen -p vsr-ops \
   -p rest_macro_core -p rest_macro -p very_simple_rest -p vsra \
   --no-verify --locked --allow-dirty
 cargo check --workspace --locked

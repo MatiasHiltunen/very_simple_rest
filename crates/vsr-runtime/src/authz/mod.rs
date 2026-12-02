@@ -23,8 +23,11 @@
 use std::{collections::HashMap, future::Future};
 use vsr_core::error::VsrResult;
 
+/// Pure authorization contract, compiled resource policy model, and simulation trace types.
+pub mod model;
 /// Row-policy data model and structural traversal helpers.
 pub mod policy;
+mod simulator;
 
 // Re-export the identity type shared with the auth module.
 pub use crate::auth::AuthenticatedIdentity;

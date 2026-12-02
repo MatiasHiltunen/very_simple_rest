@@ -3,7 +3,7 @@
 //! Shared AST + helpers for the `.eon` parser, codegen, OpenAPI emitter, and
 //! migrations. The crate's public surface re-exports from this module, so
 //! every name kept here remains visible at the same path callers used before
-//! the split (`crate::compiler::model::*`).
+//! the split (`crate::model::*`).
 //!
 //! ## Layout
 //!

@@ -1,4 +1,4 @@
-﻿//! Policy-plan token generators and insertion/validation helpers.
+//! Policy-plan token generators and insertion/validation helpers.
 //!
 //! Extracted from [`super`] to keep the parent module focused on the
 //! entry-point functions and resource-struct emission.
@@ -28,7 +28,7 @@ use super::{
     policy_expression_helper_usage, typed_object_validator_ident,
     PolicyHelperUsage,
 };
-use crate::authorization::AuthorizationContract;
+use vsr_runtime::authz::model::AuthorizationContract;
 pub(super) fn validation_tokens(
     resource: &ResourceSpec,
     field: &FieldSpec,
@@ -175,9 +175,9 @@ pub(super) fn claim_access_value_tokens(claim_name: &Literal, field: &FieldSpec)
     match policy_field_claim_type(&field.ty)
         .unwrap_or_else(|| panic!("unsupported row policy field type for `{}`", field.name()))
     {
-        crate::auth::AuthClaimType::I64 => quote!(user.claim_i64(#claim_name)),
-        crate::auth::AuthClaimType::Bool => quote!(user.claim_bool(#claim_name)),
-        crate::auth::AuthClaimType::String => {
+        vsr_runtime::auth::settings::AuthClaimType::I64 => quote!(user.claim_i64(#claim_name)),
+        vsr_runtime::auth::settings::AuthClaimType::Bool => quote!(user.claim_bool(#claim_name)),
+        vsr_runtime::auth::settings::AuthClaimType::String => {
             quote!(user.claim_str(#claim_name).map(|value| value.to_owned()))
         }
     }
@@ -249,9 +249,9 @@ pub(super) fn list_bind_value_tokens(
     match policy_field_claim_type(&field.ty)
         .unwrap_or_else(|| panic!("unsupported row policy field type for `{}`", field.name()))
     {
-        crate::auth::AuthClaimType::I64 => quote!(#bind_ident::Integer(#value)),
-        crate::auth::AuthClaimType::Bool => quote!(#bind_ident::Boolean(#value)),
-        crate::auth::AuthClaimType::String => quote!(#bind_ident::Text(#value)),
+        vsr_runtime::auth::settings::AuthClaimType::I64 => quote!(#bind_ident::Integer(#value)),
+        vsr_runtime::auth::settings::AuthClaimType::Bool => quote!(#bind_ident::Boolean(#value)),
+        vsr_runtime::auth::settings::AuthClaimType::String => quote!(#bind_ident::Text(#value)),
     }
 }
 
@@ -1630,7 +1630,7 @@ mod tests {
 
     #[test]
     fn simple_resources_use_direct_json_response_helpers() {
-        let tokens = crate::compiler::expand_service_from_path(
+        let tokens = crate::expand_service_from_path(
             &fixture_path("build_config_api.eon"),
             parse_str("very_simple_rest").expect("runtime crate path should parse"),
         )
@@ -1648,7 +1648,7 @@ mod tests {
 
     #[test]
     fn computed_or_contextual_resources_keep_value_serialization_helpers() {
-        let tokens = crate::compiler::expand_service_from_path(
+        let tokens = crate::expand_service_from_path(
             &fixture_path("api_computed_fields_api.eon"),
             parse_str("very_simple_rest").expect("runtime crate path should parse"),
         )

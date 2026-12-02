@@ -1,0 +1,18 @@
+[lints]
+workspace = true
+
+[package]
+name = "vsr-ops"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Framework-neutral operational helpers for VSR: TLS generation, environment templates, and platform utilities"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+vsr-core.workspace = true
+vsr-runtime.workspace = true
+vsr-codegen.workspace = true
+rand.workspace = true
+rcgen.workspace = true
