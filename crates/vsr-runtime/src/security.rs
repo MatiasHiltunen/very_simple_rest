@@ -157,6 +157,10 @@ pub struct HeaderSecurity {
     pub referrer_policy: Option<ReferrerPolicy>,
     /// HTTP Strict Transport Security policy.
     pub hsts: Option<Hsts>,
+    /// Optional `Content-Security-Policy` header value.
+    pub content_security_policy: Option<String>,
+    /// Optional `Permissions-Policy` header value.
+    pub permissions_policy: Option<String>,
 }
 
 /// Security configuration used by native and emitted services.

@@ -906,6 +906,10 @@ pub(super) fn security_tokens(service: &ServiceSpec, runtime_crate: &Path) -> To
     let admin_dashboard =
         option_auth_ui_page_tokens(security.auth.admin_dashboard.as_ref(), runtime_crate);
     let content_type_options = security.headers.content_type_options;
+    let content_security_policy =
+        option_string_tokens(security.headers.content_security_policy.as_deref());
+    let permissions_policy =
+        option_string_tokens(security.headers.permissions_policy.as_deref());
     let access_default_read = match security.access.default_read {
         DefaultReadAccess::Inferred => {
             quote!(#runtime_crate::core::security::DefaultReadAccess::Inferred)
@@ -946,6 +950,8 @@ pub(super) fn security_tokens(service: &ServiceSpec, runtime_crate: &Path) -> To
                 content_type_options: #content_type_options,
                 referrer_policy: #referrer_policy,
                 hsts: #hsts,
+                content_security_policy: #content_security_policy,
+                permissions_policy: #permissions_policy,
             },
             auth: #runtime_crate::core::auth::AuthSettings {
                 issuer: #issuer,

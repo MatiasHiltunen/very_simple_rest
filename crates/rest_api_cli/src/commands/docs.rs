@@ -2540,6 +2540,22 @@ configurable only by explicit Rust consumers, not through EON.",
                 "true, false",
                 "Appends `includeSubDomains` to the HSTS header.",
             ),
+            row(
+                "security.headers.content_security_policy",
+                "String",
+                "None",
+                "No",
+                "Single-line HTTP header value (for example `default-src 'self'`)",
+                "Adds a `Content-Security-Policy` response header. Empty values and invalid HTTP header values are rejected statically.",
+            ),
+            row(
+                "security.headers.permissions_policy",
+                "String",
+                "None",
+                "No",
+                "Single-line HTTP header value (for example `geolocation=(), camera=()`)",
+                "Adds a `Permissions-Policy` response header. Empty values and invalid HTTP header values are rejected statically.",
+            ),
         ],
     );
 

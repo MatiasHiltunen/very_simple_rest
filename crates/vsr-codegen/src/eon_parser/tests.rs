@@ -5643,3 +5643,67 @@ fn rejects_invalid_read_augmentation_configurations() {
         );
     }
 }
+
+#[test]
+fn parses_and_validates_csp_and_permissions_policy_headers() {
+    let document = parse_document(
+        r#"
+        security: {
+            headers: {
+                content_security_policy: "default-src 'self'; frame-ancestors 'none'"
+                permissions_policy: "geolocation=(), camera=(), microphone=()"
+            }
+        }
+        resources: {
+            Item: { fields: { id: { type: I64, id: true } } }
+        }
+        "#,
+    );
+    let security =
+        parse_security_document(document.security, Span::call_site()).expect("security should parse");
+    validate_security_config(&security, Span::call_site()).expect("security should validate");
+    assert_eq!(
+        security.headers.content_security_policy.as_deref(),
+        Some("default-src 'self'; frame-ancestors 'none'")
+    );
+    assert_eq!(
+        security.headers.permissions_policy.as_deref(),
+        Some("geolocation=(), camera=(), microphone=()")
+    );
+
+    let empty_csp = parse_document(
+        r#"
+        security: {
+            headers: {
+                content_security_policy: "   "
+            }
+        }
+        resources: {
+            Item: { fields: { id: { type: I64, id: true } } }
+        }
+        "#,
+    );
+    let empty_security = parse_security_document(empty_csp.security, Span::call_site())
+        .expect("security should parse");
+    let err = validate_security_config(&empty_security, Span::call_site())
+        .expect_err("empty CSP must fail");
+    assert!(err.to_string().contains("content_security_policy"));
+
+    let crlf_policy = parse_document(
+        r#"
+        security: {
+            headers: {
+                permissions_policy: "camera=()\r\nX-Injected: bad"
+            }
+        }
+        resources: {
+            Item: { fields: { id: { type: I64, id: true } } }
+        }
+        "#,
+    );
+    let crlf_security = parse_security_document(crlf_policy.security, Span::call_site())
+        .expect("security should parse");
+    let err = validate_security_config(&crlf_security, Span::call_site())
+        .expect_err("CRLF header injection must fail");
+    assert!(err.to_string().contains("valid single-line HTTP header value"));
+}

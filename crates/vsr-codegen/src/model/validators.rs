@@ -1144,6 +1144,33 @@ pub fn validate_security_config(security: &SecurityConfig, span: Span) -> syn::R
         ));
     }
 
+    for (label, value) in [
+        (
+            "security.headers.content_security_policy",
+            security.headers.content_security_policy.as_deref(),
+        ),
+        (
+            "security.headers.permissions_policy",
+            security.headers.permissions_policy.as_deref(),
+        ),
+    ] {
+        if let Some(value) = value {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return Err(syn::Error::new(
+                    span,
+                    format!("`{label}` cannot be empty"),
+                ));
+            }
+            if http::header::HeaderValue::from_str(trimmed).is_err() {
+                return Err(syn::Error::new(
+                    span,
+                    format!("`{label}` must be a valid single-line HTTP header value"),
+                ));
+            }
+        }
+    }
+
     if security.auth.access_token_ttl_seconds <= 0 {
         return Err(syn::Error::new(
             span,

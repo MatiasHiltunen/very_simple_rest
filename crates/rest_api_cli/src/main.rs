@@ -75,6 +75,18 @@ enum Commands {
         output: Option<PathBuf>,
     },
 
+    /// Manage admin users and local environment bootstrap
+    Admin {
+        #[command(subcommand)]
+        command: AdminCommand,
+    },
+
+    /// Generate servers, clients, OpenAPI specs, docs, and env templates
+    Gen {
+        #[command(subcommand)]
+        command: GenCommand,
+    },
+
     /// Initialize the API with admin user
     Setup {
         /// Skip interactive prompts and use environment variables
@@ -228,6 +240,7 @@ enum Commands {
     },
 
     /// Stop tracked native `vsr serve` instances
+    #[command(alias = "stop")]
     Kill {
         /// Path to the `.eon` service file; falls back to `--config` when omitted
         #[arg(short, long, value_name = "FILE")]
@@ -545,7 +558,216 @@ enum InfisicalCommand {
 }
 
 #[derive(Subcommand)]
+enum AdminCommand {
+    /// Create a new admin user
+    Create {
+        /// Admin email address
+        #[arg(short, long)]
+        email: Option<String>,
+
+        /// Admin password
+        #[arg(short, long)]
+        password: Option<String>,
+    },
+
+    /// Initialize the API with admin user and local bootstrap files
+    Setup {
+        /// Skip interactive prompts and use environment variables
+        #[arg(short, long)]
+        non_interactive: bool,
+
+        /// Use production-safe setup behavior: do not generate live secrets into `.env` or self-signed dev TLS certs
+        #[arg(long)]
+        production: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum GenCommand {
+    /// Emit a standalone Rust server project for a `.eon` service
+    Server {
+        /// Path to the `.eon` service file
+        #[arg(short, long, value_name = "FILE")]
+        input: PathBuf,
+
+        /// Output directory for the generated server project
+        #[arg(short, long, value_name = "DIR")]
+        output_dir: PathBuf,
+
+        /// Override the generated Cargo package name
+        #[arg(long, value_name = "NAME")]
+        package_name: Option<String>,
+
+        /// Deprecated compatibility flag; built-in auth is now included by default
+        #[arg(long, hide = true, conflicts_with = "without_auth")]
+        with_auth: bool,
+
+        /// Exclude built-in auth routes and auth migration SQL
+        #[arg(long, alias = "no-auth")]
+        without_auth: bool,
+
+        /// Overwrite the output directory if it already exists
+        #[arg(long)]
+        force: bool,
+    },
+
+    /// Expand a `.eon` service into the full generated Rust module source
+    Expand {
+        /// Path to the `.eon` service file
+        #[arg(short, long, value_name = "FILE")]
+        input: PathBuf,
+
+        /// Output Rust source path; defaults to `<input-stem>.expanded.rs`
+        #[arg(short, long, value_name = "FILE", conflicts_with = "output_dir")]
+        output: Option<PathBuf>,
+
+        /// Deprecated compatibility flag to place the expanded file inside a directory
+        #[arg(long, value_name = "DIR", conflicts_with = "output")]
+        output_dir: Option<PathBuf>,
+
+        /// Overwrite the output file if it already exists
+        #[arg(long)]
+        force: bool,
+    },
+
+    /// Generate a fetch-based TypeScript client package
+    Client {
+        /// Schema source (`.eon`, `.rs`, or a Rust source directory)
+        #[arg(short, long, value_name = "PATH")]
+        input: PathBuf,
+
+        /// Output directory for the generated client package; defaults next to the service file
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<PathBuf>,
+
+        /// Package name written to the generated `package.json`
+        #[arg(long, value_name = "NAME")]
+        package_name: Option<String>,
+
+        /// Server URL mounted in the generated client; otherwise `.eon` client config or `/api` is used
+        #[arg(long, value_name = "URL")]
+        server_url: Option<String>,
+
+        /// Emit browser-ready JavaScript modules alongside the generated TypeScript sources
+        #[arg(long)]
+        emit_js: bool,
+
+        /// Deprecated compatibility flag; built-in auth is now included by default
+        #[arg(long, hide = true, conflicts_with = "without_auth")]
+        with_auth: bool,
+
+        /// Exclude built-in auth routes from the generated client
+        #[arg(long, alias = "no-auth")]
+        without_auth: bool,
+
+        /// Exclude a table from the generated client
+        #[arg(long = "exclude-table", value_name = "TABLE")]
+        exclude_tables: Vec<String>,
+
+        /// Overwrite the output directory if it already exists
+        #[arg(long)]
+        force: bool,
+
+        /// Run the generated client self-test after generation and emit a JSON report
+        #[arg(long)]
+        self_test: bool,
+
+        /// Base URL for live runtime probes during self-test; when omitted, only static checks run
+        #[arg(long, value_name = "URL", requires = "self_test")]
+        self_test_base_url: Option<String>,
+
+        /// Output file for the self-test JSON report; defaults to `<client-dir>/self-test-report.json`
+        #[arg(long, value_name = "FILE", requires = "self_test")]
+        self_test_report: Option<PathBuf>,
+
+        /// Override the Node.js binary used for generated-client import and runtime probe checks
+        #[arg(long, value_name = "BIN", requires = "self_test")]
+        self_test_node: Option<PathBuf>,
+
+        /// Override the TypeScript compiler used for `tsc -p` validation
+        #[arg(long, value_name = "BIN", requires = "self_test")]
+        self_test_tsc: Option<PathBuf>,
+
+        /// Allow runtime self-test probes to connect to HTTPS servers with self-signed or otherwise invalid certificates
+        #[arg(long, requires = "self_test")]
+        self_test_insecure_tls: bool,
+    },
+
+    /// Generate an OpenAPI document from a `.eon` service or derive-based Rust sources
+    #[command(name = "openapi")]
+    OpenApi {
+        /// Schema source (`.eon`, `.rs`, or a Rust source directory)
+        #[arg(short, long, value_name = "PATH")]
+        input: PathBuf,
+
+        /// Output OpenAPI JSON file
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+
+        /// Override the document title
+        #[arg(long, value_name = "TITLE")]
+        title: Option<String>,
+
+        /// Override the OpenAPI version string
+        #[arg(long, value_name = "VERSION")]
+        version: Option<String>,
+
+        /// Server URL mounted in the generated document
+        #[arg(long, value_name = "URL", default_value = "/api")]
+        server_url: String,
+
+        /// Deprecated compatibility flag; built-in auth is now included by default
+        #[arg(long, hide = true, conflicts_with = "without_auth")]
+        with_auth: bool,
+
+        /// Exclude built-in auth routes from the generated document
+        #[arg(long, alias = "no-auth")]
+        without_auth: bool,
+
+        /// Exclude a table from the generated document
+        #[arg(long = "exclude-table", value_name = "TABLE")]
+        exclude_tables: Vec<String>,
+
+        /// Overwrite the output file if it already exists
+        #[arg(long)]
+        force: bool,
+    },
+
+    /// Generate Markdown reference documentation for the `.eon` format
+    Docs {
+        /// Output Markdown file
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+
+        /// Overwrite the output file if it already exists
+        #[arg(long)]
+        force: bool,
+    },
+
+    /// Generate a .env file template, optionally derived from `--config`
+    Env {
+        /// Path to the environment file
+        #[arg(short, long)]
+        path: Option<String>,
+
+        /// Generate a production-safe template without writing live secret values
+        #[arg(long)]
+        production: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum DoctorCommand {
+    /// Check database connectivity
+    Db,
+
+    /// Validate TLS certificate and key configuration for a `.eon` service
+    Tls {
+        /// Path to the `.eon` service file; falls back to `--config` when omitted
+        #[arg(short, long, value_name = "FILE")]
+        input: Option<PathBuf>,
+    },
+
     /// Validate resolved secret bindings for a `.eon` service
     Secrets {
         /// Path to the `.eon` service file; falls back to `--config` when omitted
@@ -1332,6 +1554,151 @@ async fn run_cli() -> Result<()> {
 
         Commands::RenderSchema { .. } => unreachable!("render-schema handled before command setup"),
 
+        Commands::Admin { command } => match command {
+            AdminCommand::Setup {
+                non_interactive,
+                production,
+            } => {
+                println!("{}", "Running setup wizard...".green().bold());
+                commands::setup::run_setup(
+                    &database_url,
+                    config_path.as_deref(),
+                    *non_interactive,
+                    cli_database_url.is_some(),
+                    *production,
+                )
+                .await?;
+            }
+            AdminCommand::Create { email, password } => {
+                run_create_admin(&database_url, config_path.as_deref(), email, password).await?;
+            }
+        },
+
+        Commands::Gen { command } => match command {
+            GenCommand::Server {
+                input,
+                output_dir,
+                package_name,
+                with_auth,
+                without_auth,
+                force,
+            } => {
+                println!("{}", "Generating server project...".green().bold());
+                let include_builtin_auth = include_builtin_auth(*with_auth, *without_auth);
+                commands::server::emit_server_project(
+                    input,
+                    output_dir,
+                    package_name.clone(),
+                    include_builtin_auth,
+                    *force,
+                )?;
+            }
+            GenCommand::Expand {
+                input,
+                output,
+                output_dir,
+                force,
+            } => {
+                println!("{}", "Expanding generated server code...".green().bold());
+                let resolved_output = output.clone().or_else(|| {
+                    output_dir.as_ref().map(|dir| {
+                        let stem = input
+                            .file_stem()
+                            .and_then(|value| value.to_str())
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or("service");
+                        dir.join(format!("{stem}.expanded.rs"))
+                    })
+                });
+                commands::server::expand_server_code(input, resolved_output.as_deref(), *force)?;
+            }
+            GenCommand::Client {
+                input,
+                output,
+                package_name,
+                server_url,
+                emit_js,
+                with_auth,
+                without_auth,
+                exclude_tables,
+                force,
+                self_test,
+                self_test_base_url,
+                self_test_report,
+                self_test_node,
+                self_test_tsc,
+                self_test_insecure_tls,
+            } => {
+                println!("{}", "Generating TypeScript client...".green().bold());
+                let include_builtin_auth = if *without_auth {
+                    Some(false)
+                } else if *with_auth {
+                    Some(true)
+                } else {
+                    None
+                };
+                let self_test = if *self_test {
+                    Some(commands::client::TypescriptClientSelfTestOptions {
+                        report_path: self_test_report.clone(),
+                        runtime_base_url: self_test_base_url.clone(),
+                        node_binary: self_test_node.clone(),
+                        tsc_binary: self_test_tsc.clone(),
+                        insecure_tls: *self_test_insecure_tls,
+                        force: *force,
+                    })
+                } else {
+                    None
+                };
+                commands::client::generate_typescript_client_with_self_test(
+                    input,
+                    output.as_deref(),
+                    *force,
+                    exclude_tables,
+                    package_name.as_deref(),
+                    server_url.as_deref(),
+                    Some(*emit_js).filter(|value| *value),
+                    include_builtin_auth,
+                    self_test,
+                )?;
+            }
+            GenCommand::OpenApi {
+                input,
+                output,
+                title,
+                version,
+                server_url,
+                with_auth,
+                without_auth,
+                exclude_tables,
+                force,
+            } => {
+                println!("{}", "Generating OpenAPI spec...".green().bold());
+                let include_builtin_auth = include_builtin_auth(*with_auth, *without_auth);
+                commands::openapi::generate_openapi(
+                    input,
+                    output,
+                    *force,
+                    exclude_tables,
+                    title.clone(),
+                    version.clone(),
+                    server_url,
+                    include_builtin_auth,
+                )?;
+            }
+            GenCommand::Docs { output, force } => {
+                println!("{}", "Generating `.eon` reference docs...".green().bold());
+                commands::docs::generate_eon_reference(output, *force)?;
+            }
+            GenCommand::Env { path, production } => {
+                println!("{}", "Generating environment file...".green().bold());
+                commands::gen_env::generate_env_file(
+                    path.clone(),
+                    config_path.as_deref(),
+                    *production,
+                )?;
+            }
+        },
+
         Commands::Setup {
             non_interactive,
             production,
@@ -1348,56 +1715,7 @@ async fn run_cli() -> Result<()> {
         }
 
         Commands::CreateAdmin { email, password } => {
-            println!("{}", "Creating admin user...".green().bold());
-            match (email.clone(), password.clone()) {
-                (Some(email), Some(password)) => {
-                    commands::admin::create_admin(
-                        &database_url,
-                        config_path.as_deref(),
-                        email,
-                        password,
-                    )
-                    .await?;
-                }
-                _ => {
-                    // Check environment variables if command line args not provided
-                    let env_email = std::env::var("ADMIN_EMAIL").ok();
-                    let env_password = std::env::var("ADMIN_PASSWORD").ok();
-
-                    match (env_email, env_password) {
-                        (Some(email), Some(password)) => {
-                            println!(
-                                "{}",
-                                "Using admin credentials from environment variables".yellow()
-                            );
-                            commands::admin::create_admin(
-                                &database_url,
-                                config_path.as_deref(),
-                                email,
-                                password,
-                            )
-                            .await?;
-                        }
-                        _ => {
-                            println!(
-                                "{}",
-                                "No credentials provided via arguments or environment variables"
-                                    .yellow()
-                            );
-                            println!("{}", "Please enter admin credentials:".cyan());
-                            let (email, password) =
-                                commands::admin::prompt_admin_credentials().await?;
-                            commands::admin::create_admin(
-                                &database_url,
-                                config_path.as_deref(),
-                                email,
-                                password,
-                            )
-                            .await?;
-                        }
-                    }
-                }
-            }
+            run_create_admin(&database_url, config_path.as_deref(), email, password).await?;
         }
 
         Commands::CheckDb => {
@@ -1908,6 +2226,18 @@ async fn run_cli() -> Result<()> {
         },
 
         Commands::Doctor { command } => match command {
+            DoctorCommand::Db => {
+                println!("{}", "Checking database connection...".green().bold());
+                commands::db::check_connection(&database_url, config_path.as_deref()).await?;
+            }
+            DoctorCommand::Tls { input } => {
+                println!("{}", "Running TLS doctor...".green().bold());
+                let input = input
+                    .clone()
+                    .or_else(|| config_path.clone())
+                    .ok_or_else(|| anyhow!("doctor tls requires --input or --config"))?;
+                commands::tls::doctor_tls(&input)?;
+            }
             DoctorCommand::Secrets {
                 input,
                 infisical_dir,
@@ -2576,6 +2906,47 @@ fn describe_serve_bootstrap_need(need: ServeBootstrapNeed) -> String {
 }
 
 #[cfg(not(test))]
+async fn run_create_admin(
+    database_url: &str,
+    config_path: Option<&Path>,
+    email: &Option<String>,
+    password: &Option<String>,
+) -> Result<()> {
+    println!("{}", "Creating admin user...".green().bold());
+    match (email.clone(), password.clone()) {
+        (Some(email), Some(password)) => {
+            commands::admin::create_admin(database_url, config_path, email, password).await?;
+        }
+        _ => {
+            let env_email = std::env::var("ADMIN_EMAIL").ok();
+            let env_password = std::env::var("ADMIN_PASSWORD").ok();
+
+            match (env_email, env_password) {
+                (Some(email), Some(password)) => {
+                    println!(
+                        "{}",
+                        "Using admin credentials from environment variables".yellow()
+                    );
+                    commands::admin::create_admin(database_url, config_path, email, password)
+                        .await?;
+                }
+                _ => {
+                    println!(
+                        "{}",
+                        "No credentials provided via arguments or environment variables".yellow()
+                    );
+                    println!("{}", "Please enter admin credentials:".cyan());
+                    let (email, password) = commands::admin::prompt_admin_credentials().await?;
+                    commands::admin::create_admin(database_url, config_path, email, password)
+                        .await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
 fn load_database_url_from_env() -> Result<Option<String>> {
     rest_macro_core::secret::load_optional_secret_from_env_or_file("DATABASE_URL", "DATABASE_URL")
         .map_err(|error| anyhow!(error))
@@ -2894,6 +3265,91 @@ mod tests {
         assert!(Cli::try_parse_from(["vsr", "kill", "--input", "todo_app.eon"]).is_ok());
         assert!(Cli::try_parse_from(["vsr", "kill", "--id", "instance-123"]).is_ok());
         assert!(Cli::try_parse_from(["vsr", "kill", "--all", "--force"]).is_ok());
+        assert!(Cli::try_parse_from(["vsr", "stop", "--input", "todo_app.eon"]).is_ok());
+        assert!(Cli::try_parse_from(["vsr", "stop", "--all", "--force"]).is_ok());
+    }
+
+    #[test]
+    fn admin_umbrella_commands_parse_cleanly() {
+        assert!(
+            Cli::try_parse_from([
+                "vsr",
+                "admin",
+                "create",
+                "--email",
+                "admin@example.com",
+                "--password",
+                "secret-pass",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["vsr", "admin", "setup", "--non-interactive", "--production"])
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn doctor_db_and_tls_subcommands_parse_cleanly() {
+        assert!(Cli::try_parse_from(["vsr", "doctor", "db"]).is_ok());
+        assert!(Cli::try_parse_from(["vsr", "doctor", "tls", "--input", "api.eon"]).is_ok());
+    }
+
+    #[test]
+    fn gen_umbrella_commands_parse_cleanly() {
+        assert!(
+            Cli::try_parse_from([
+                "vsr",
+                "gen",
+                "server",
+                "--input",
+                "api.eon",
+                "--output-dir",
+                "generated-api",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "vsr",
+                "gen",
+                "expand",
+                "--input",
+                "api.eon",
+                "--output",
+                "expanded.rs",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "vsr",
+                "gen",
+                "client",
+                "--input",
+                "api.eon",
+                "--output",
+                "web/src/gen/client",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "vsr",
+                "gen",
+                "openapi",
+                "--input",
+                "api.eon",
+                "--output",
+                "openapi.json",
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["vsr", "gen", "docs", "--output", "docs/eon-reference.md"])
+                .is_ok()
+        );
+        assert!(Cli::try_parse_from(["vsr", "gen", "env", "--production"]).is_ok());
     }
 
     #[test]

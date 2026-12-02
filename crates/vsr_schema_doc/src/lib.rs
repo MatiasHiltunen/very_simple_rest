@@ -223,6 +223,10 @@ pub struct HeaderSecurityDocument {
     pub referrer_policy: Option<String>,
     #[serde(default)]
     pub hsts: Option<HstsDocument>,
+    #[serde(default)]
+    pub content_security_policy: Option<String>,
+    #[serde(default)]
+    pub permissions_policy: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

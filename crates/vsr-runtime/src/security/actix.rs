@@ -168,6 +168,18 @@ pub fn security_headers_middleware(security: &SecurityConfig) -> DefaultHeaders 
         }
     }
 
+    if let Some(csp) = security.headers.content_security_policy.as_deref()
+        && let Ok(value) = HeaderValue::from_str(csp)
+    {
+        headers = headers.add((HeaderName::from_static("content-security-policy"), value));
+    }
+
+    if let Some(permissions_policy) = security.headers.permissions_policy.as_deref()
+        && let Ok(value) = HeaderValue::from_str(permissions_policy)
+    {
+        headers = headers.add((HeaderName::from_static("permissions-policy"), value));
+    }
+
     headers
 }
 
@@ -485,5 +497,61 @@ mod tests {
         )
         .await;
         assert_eq!(allowed.status(), actix_web::http::StatusCode::OK);
+    }
+
+    #[actix_web::test]
+    async fn security_headers_middleware_emits_csp_and_permissions_policy() {
+        let mut security = SecurityConfig::default();
+        security.headers.content_type_options = true;
+        security.headers.content_security_policy =
+            Some("default-src 'self'; object-src 'none'".to_owned());
+        security.headers.permissions_policy =
+            Some("camera=(), microphone=(), geolocation=()".to_owned());
+        security.headers.hsts = Some(super::super::Hsts {
+            max_age_seconds: 31_536_000,
+            include_subdomains: false,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .wrap(super::security_headers_middleware(&security))
+                .route(
+                    "/items",
+                    web::get().to(|| async { HttpResponse::Ok().finish() }),
+                ),
+        )
+        .await;
+
+        let response =
+            test::call_service(&app, test::TestRequest::get().uri("/items").to_request()).await;
+        assert_eq!(response.status(), actix_web::http::StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get("content-security-policy")
+                .and_then(|value| value.to_str().ok()),
+            Some("default-src 'self'; object-src 'none'")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("permissions-policy")
+                .and_then(|value| value.to_str().ok()),
+            Some("camera=(), microphone=(), geolocation=()")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-content-type-options")
+                .and_then(|value| value.to_str().ok()),
+            Some("nosniff")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("strict-transport-security")
+                .and_then(|value| value.to_str().ok()),
+            Some("max-age=31536000")
+        );
     }
 }

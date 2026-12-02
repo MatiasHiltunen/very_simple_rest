@@ -162,6 +162,8 @@ pub(super) fn parse_security_document(document: SecurityDocument, span: Span) ->
                 max_age_seconds: hsts.max_age_seconds,
                 include_subdomains: hsts.include_subdomains,
             }),
+            content_security_policy: headers.content_security_policy,
+            permissions_policy: headers.permissions_policy,
         }
     } else {
         HeaderSecurity::default()

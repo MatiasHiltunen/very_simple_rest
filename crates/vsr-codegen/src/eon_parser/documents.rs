@@ -212,6 +212,10 @@ pub(super) struct HeaderSecurityDocument {
     pub(super) referrer_policy: Option<String>,
     #[serde(default)]
     pub(super) hsts: Option<HstsDocument>,
+    #[serde(default)]
+    pub(super) content_security_policy: Option<String>,
+    #[serde(default)]
+    pub(super) permissions_policy: Option<String>,
 }
 
 #[derive(serde::Deserialize)]

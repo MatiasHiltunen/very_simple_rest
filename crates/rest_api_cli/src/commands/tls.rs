@@ -40,6 +40,34 @@ pub fn generate_self_signed_certificate(
     Ok((generated.cert_path, generated.key_path))
 }
 
+pub fn doctor_tls(input: &Path) -> Result<()> {
+    let service = rest_macro_core::compiler::load_service_from_path(input)
+        .map_err(|error| Error::Config(error.to_string()))?;
+
+    if !service.tls.is_enabled() {
+        println!(
+            "{} TLS is not enabled in {}",
+            "TLS doctor:".yellow().bold(),
+            input.display()
+        );
+        return Ok(());
+    }
+
+    let base_dir = input.parent().unwrap_or_else(|| Path::new("."));
+    let paths = rest_macro_core::tls::resolve_tls_paths(&service.tls, base_dir)
+        .map_err(Error::Io)?;
+    rest_macro_core::tls::load_rustls_server_config(&service.tls, base_dir)
+        .map_err(Error::Io)?;
+
+    println!(
+        "{} TLS certificate and private key loaded successfully",
+        "TLS doctor OK:".green().bold()
+    );
+    println!("  cert: {}", paths.cert_path.display());
+    println!("  key:  {}", paths.key_path.display());
+    Ok(())
+}
+
 fn map_ops_error(error: VsrError) -> Error {
     match error {
         VsrError::Io(io) => Error::Io(io),
@@ -54,7 +82,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::generate_self_signed_certificate;
+    use super::{doctor_tls, generate_self_signed_certificate};
     use rest_macro_core::compiler;
 
     fn test_root(name: &str) -> PathBuf {
@@ -135,5 +163,43 @@ mod tests {
         let error = generate_self_signed_certificate(Some(&config_path), None, None, &[], false)
             .expect_err("missing tls config should fail");
         assert!(error.to_string().contains("does not define `tls`"));
+        doctor_tls(&config_path).expect("doctor_tls should succeed when TLS is disabled");
+    }
+
+    #[test]
+    fn doctor_tls_validates_configured_certificate_and_reports_missing_files() {
+        let root = test_root("vsr_tls_doctor");
+        fs::create_dir_all(&root).expect("test root should exist");
+        let config_path = root.join("service.eon");
+        fs::write(
+            &config_path,
+            r#"
+            module: "tls_doctor_service"
+            tls: {}
+            resources: [
+                {
+                    name: "Note"
+                    fields: [{ name: "id", type: I64 }]
+                }
+            ]
+            "#,
+        )
+        .expect("config should write");
+
+        assert!(
+            doctor_tls(&config_path).is_err(),
+            "missing cert/key should fail TLS doctor"
+        );
+
+        generate_self_signed_certificate(
+            Some(&config_path),
+            None,
+            None,
+            &["localhost".to_owned()],
+            false,
+        )
+        .expect("cert generation should succeed");
+
+        doctor_tls(&config_path).expect("valid generated cert/key should pass TLS doctor");
     }
 }

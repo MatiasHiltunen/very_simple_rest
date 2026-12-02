@@ -704,6 +704,8 @@ configurable only by explicit Rust consumers, not through EON.
 | security.headers.referrer_policy | Enum | None | No | NoReferrer, SameOrigin, StrictOriginWhenCrossOrigin, NoReferrerWhenDowngrade, Origin, OriginWhenCrossOrigin, UnsafeUrl | Snake_case and hyphenated aliases are also accepted. |
 | security.headers.hsts.max_age_seconds | u64 | None | Required when `security.headers.hsts` is set | Positive integer | Must be greater than 0. |
 | security.headers.hsts.include_subdomains | Bool | false | No | true, false | Appends `includeSubDomains` to the HSTS header. |
+| security.headers.content_security_policy | String | None | No | Single-line HTTP header value (for example `default-src 'self'`) | Adds a `Content-Security-Policy` response header. Empty values and invalid HTTP header values are rejected statically. |
+| security.headers.permissions_policy | String | None | No | Single-line HTTP header value (for example `geolocation=(), camera=()`) | Adds a `Permissions-Policy` response header. Empty values and invalid HTTP header values are rejected statically. |
 
 ## Auth Settings
 
