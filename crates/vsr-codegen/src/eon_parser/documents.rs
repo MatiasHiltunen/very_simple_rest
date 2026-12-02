@@ -1323,7 +1323,7 @@ pub(super) enum EnumMapValueDocument {
 #[serde(untagged)]
 pub(super) enum ApiFieldProjectionMapValueDocument {
     From(String),
-    Config(ApiFieldProjectionConfigDocument),
+    Config(Box<ApiFieldProjectionConfigDocument>),
 }
 
 #[derive(serde::Deserialize)]
@@ -1574,7 +1574,7 @@ impl ApiFieldProjectionMapValueDocument {
                 exists: None,
                 embed: None,
             }),
-            Self::Config(config) => config.into_document::<E>(key),
+            Self::Config(config) => (*config).into_document::<E>(key),
         }
     }
 }

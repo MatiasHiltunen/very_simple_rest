@@ -54,6 +54,7 @@ jobs:
           --test api_contexts_api --test api_computed_fields_api
           --test audit_events_api --test audit_action_events_api
           --test resource_actions_api --test create_requirements --test create_visibility_api
+          --test public_create_api --test lifecycle_hooks_api --test read_augmentations_api
           --test list_fields_api --test object_fields_api --locked
 
   builtin-auth-migration:
@@ -309,6 +310,12 @@ jobs:
         run: |
           cargo clippy -p vsr-core -p vsr-runtime -p vsr-ops --no-deps --all-features --lib --locked -- -D warnings
           cargo clippy -p vsr-core -p vsr-runtime -p vsr-ops --no-deps --no-default-features --lib --locked -- -D warnings
+          cargo clippy -p vsr-codegen --no-deps --lib --locked -- -A clippy::pedantic -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A missing_docs -D warnings
+
+      - name: Verify CLI Subcommand Parsing And TLS Doctor
+        run: |
+          cargo test -p vsra --bin vsr --locked
+          cargo test -p vsra --lib commands::tls::tests:: --locked
 
       - name: Keep Runtime And CLI Frameworks Out Of Codegen, Proc-Macro, And Ops
         shell: bash

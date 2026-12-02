@@ -15,9 +15,10 @@ actix-multipart 0.8.1, SHA-2 0.11.0, base64 0.23.1, and Brotli 9.0.0.
 The vendored SQLx 0.8.6 MySQL driver is removed. The `mysql` feature enables
 upstream `sqlx/mysql-rsa`, retaining non-TLS RSA authentication support.
 
-SQLx 0.9 requires Rust 1.94.0 and the current AWS crates require 1.94.1.
-The full workspace was tested on stable Rust 1.98.1; the dependency minimum
-has not been established as a tested workspace MSRV. See the
+SQLx 0.9 requires Rust 1.94.0 and the optional AWS S3 backup crates require
+1.94.1. The workspace declares `rust-version = "1.94.1"` across all publishable
+crates and is verified on stable Rust 1.99.1. `crypto-bigint` 0.7.x is updated
+to `0.7.11` (`ctutils 0.4.8`) so `Cargo.lock` contains no yanked crates. See the
 [SQLx changelog](https://github.com/launchbadge/sqlx/blob/main/CHANGELOG.md).
 Dynamic SQL remains inside the existing database wrapper, with values bound
 separately. `AssertSqlSafe` marks this trust boundary; it does not sanitize SQL.

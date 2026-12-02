@@ -67,10 +67,14 @@ pub(super) fn validate_configuration(
 
 pub(super) fn header_values(middleware: &MiddlewareConfig) -> Vec<(&'static str, String)> {
     let security = &middleware.security_headers;
-    let mut headers = vec![("x-content-type-options", "nosniff".into())];
+    let mut headers = Vec::new();
+    if security.content_type_options {
+        headers.push(("x-content-type-options", "nosniff".into()));
+    }
     for (name, value) in [
         ("content-security-policy", &security.csp),
         ("x-frame-options", &security.x_frame_options),
+        ("referrer-policy", &security.referrer_policy),
         ("permissions-policy", &security.permissions_policy),
     ] {
         if !value.is_empty() {
@@ -78,7 +82,12 @@ pub(super) fn header_values(middleware: &MiddlewareConfig) -> Vec<(&'static str,
         }
     }
     if let Some(age) = security.hsts_max_age_secs {
-        headers.push(("strict-transport-security", format!("max-age={age}")));
+        let value = if security.hsts_include_subdomains {
+            format!("max-age={age}; includeSubDomains")
+        } else {
+            format!("max-age={age}")
+        };
+        headers.push(("strict-transport-security", value));
     }
     headers
 }
@@ -185,6 +194,48 @@ pub(super) async fn dispatch(
         return response;
     }
     routes.dispatch(context).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::header_values;
+    use crate::http::{MiddlewareConfig, SecurityHeadersConfig};
+    use crate::security::{FrameOptions, HeaderSecurity, Hsts, ReferrerPolicy};
+
+    #[test]
+    fn header_values_emits_all_converted_header_security_fields() {
+        let headers = HeaderSecurity {
+            frame_options: Some(FrameOptions::Deny),
+            content_type_options: true,
+            referrer_policy: Some(ReferrerPolicy::NoReferrer),
+            hsts: Some(Hsts {
+                max_age_seconds: 86_400,
+                include_subdomains: true,
+            }),
+            content_security_policy: Some("default-src 'none'".to_owned()),
+            permissions_policy: Some("geolocation=()".to_owned()),
+        };
+        let middleware = MiddlewareConfig {
+            security_headers: SecurityHeadersConfig::from(&headers),
+            ..MiddlewareConfig::default()
+        };
+
+        let emitted = header_values(&middleware);
+        assert_eq!(
+            emitted,
+            vec![
+                ("x-content-type-options", "nosniff".to_owned()),
+                ("content-security-policy", "default-src 'none'".to_owned()),
+                ("x-frame-options", "DENY".to_owned()),
+                ("referrer-policy", "no-referrer".to_owned()),
+                ("permissions-policy", "geolocation=()".to_owned()),
+                (
+                    "strict-transport-security",
+                    "max-age=86400; includeSubDomains".to_owned(),
+                ),
+            ]
+        );
+    }
 }
 
 /// Reset readiness on normal exit, task cancellation, or panic.

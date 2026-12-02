@@ -5,10 +5,12 @@ workspace = true
 name = "vsr-codegen"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 description = "EON schema parser, semantic validator, SQL migration, OpenAPI, and Rust handler codegen for VSR"
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 
 [dependencies]
 vsr-core.workspace = true

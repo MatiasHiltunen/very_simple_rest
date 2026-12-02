@@ -5,6 +5,7 @@ workspace = true
 name = "vsra"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 description = "The vsr command-line interface for very_simple_rest"
 license.workspace = true

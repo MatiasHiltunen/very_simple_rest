@@ -5,10 +5,12 @@ workspace = true
 name = "vsr-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 description = "Foundational traits, error types, and primitive abstractions for the VSR workspace"
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 
 # vsr-core must stay lean. Every dependency here is paid by every crate that
 # depends on it — including emitted production servers. Add nothing without a

@@ -5,10 +5,12 @@ workspace = true
 name = "vsr-runtime"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 description = "Framework-neutral runtime traits for VSR services: HTTP, auth, authz, storage, audit"
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 
 # vsr-runtime defines the contracts that all runtime implementations must satisfy.
 # Default features are intentionally empty — consumers opt in to the implementations

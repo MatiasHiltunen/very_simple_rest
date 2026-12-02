@@ -92,6 +92,7 @@ object_store = { version = "0.14.1", default-features = false }
 [workspace.package]
 version = "0.1.11"
 edition = "2024"
+rust-version = "1.94.1"
 authors = ["Matias Hiltunen"]
 description = "An opinionated macro wrapper for building REST APIs with Actix Web and SQLx"
 license = "MIT"
@@ -104,6 +105,7 @@ categories = ["web-programming", "database"]
 name = "very_simple_rest"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 description.workspace = true
 license.workspace = true

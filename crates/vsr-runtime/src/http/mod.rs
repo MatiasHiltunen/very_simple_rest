@@ -400,16 +400,22 @@ impl Default for CorsConfig {
 /// Security response-header policy.
 ///
 /// All fields default to safe values. Operators can relax or tighten them
-/// in the `.eon` `runtime.security` block.
-#[derive(Debug, Clone)]
+/// in the `.eon` `security.headers` block.
+#[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SecurityHeadersConfig {
     /// `Strict-Transport-Security` max-age. `None` disables the header.
     pub hsts_max_age_secs: Option<u64>,
+    /// Whether `Strict-Transport-Security` includes `; includeSubDomains`.
+    pub hsts_include_subdomains: bool,
     /// `Content-Security-Policy` directive string. Empty string disables.
     pub csp: String,
     /// `X-Frame-Options` value (`DENY`, `SAMEORIGIN`, or empty to disable).
     pub x_frame_options: String,
-    /// `Permissions-Policy` directive string.
+    /// Whether to emit `X-Content-Type-Options: nosniff`.
+    pub content_type_options: bool,
+    /// `Referrer-Policy` directive string. Empty string disables.
+    pub referrer_policy: String,
+    /// `Permissions-Policy` directive string. Empty string disables.
     pub permissions_policy: String,
 }
 
@@ -417,9 +423,65 @@ impl Default for SecurityHeadersConfig {
     fn default() -> Self {
         Self {
             hsts_max_age_secs: Some(63_072_000), // 2 years
+            hsts_include_subdomains: false,
             csp: "default-src 'self'".into(),
             x_frame_options: "DENY".into(),
+            content_type_options: true,
+            referrer_policy: String::new(),
             permissions_policy: "geolocation=(), microphone=(), camera=()".into(),
         }
+    }
+}
+
+impl From<&crate::security::HeaderSecurity> for SecurityHeadersConfig {
+    fn from(headers: &crate::security::HeaderSecurity) -> Self {
+        Self {
+            hsts_max_age_secs: headers.hsts.as_ref().map(|hsts| hsts.max_age_seconds),
+            hsts_include_subdomains: headers
+                .hsts
+                .as_ref()
+                .is_some_and(|hsts| hsts.include_subdomains),
+            csp: headers.content_security_policy.clone().unwrap_or_default(),
+            x_frame_options: headers
+                .frame_options
+                .map(|value| value.as_header_value().to_owned())
+                .unwrap_or_default(),
+            content_type_options: headers.content_type_options,
+            referrer_policy: headers
+                .referrer_policy
+                .map(|value| value.as_header_value().to_owned())
+                .unwrap_or_default(),
+            permissions_policy: headers.permissions_policy.clone().unwrap_or_default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SecurityHeadersConfig;
+    use crate::security::{FrameOptions, HeaderSecurity, Hsts, ReferrerPolicy};
+
+    #[test]
+    fn converts_header_security_into_transport_security_headers() {
+        let headers = HeaderSecurity {
+            frame_options: Some(FrameOptions::SameOrigin),
+            content_type_options: true,
+            referrer_policy: Some(ReferrerPolicy::StrictOriginWhenCrossOrigin),
+            hsts: Some(Hsts {
+                max_age_seconds: 31_536_000,
+                include_subdomains: true,
+            }),
+            content_security_policy: Some("default-src 'self'; object-src 'none'".to_owned()),
+            permissions_policy: Some("camera=(), microphone=()".to_owned()),
+        };
+
+        let converted = SecurityHeadersConfig::from(&headers);
+        assert_eq!(converted.hsts_max_age_secs, Some(31_536_000));
+        assert!(converted.hsts_include_subdomains);
+        assert_eq!(converted.csp, "default-src 'self'; object-src 'none'");
+        assert_eq!(converted.x_frame_options, "SAMEORIGIN");
+        assert!(converted.content_type_options);
+        assert_eq!(converted.referrer_policy, "strict-origin-when-cross-origin");
+        assert_eq!(converted.permissions_policy, "camera=(), microphone=()");
     }
 }
