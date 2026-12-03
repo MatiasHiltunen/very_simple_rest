@@ -423,6 +423,139 @@ export async function verifyEmailAddress(client: VsrClient, params: VerifyEmailA
   });
 }
 
+export type ListChallengeFileQuery = Page<"created_at" | "updated_at" | "challenge_id" | "content_type" | "description" | "download_url" | "file_name" | "id" | "object_key" | "sha256" | "size_bytes">
+  & DR<"filter_created_at" | "filter_updated_at">
+  & {
+  "filter_challenge_id"?: number;
+  "filter_content_type"?: string;
+  "filter_content_type_contains"?: string;
+  "filter_description"?: string;
+  "filter_description_contains"?: string;
+  "filter_download_url"?: string;
+  "filter_download_url_contains"?: string;
+  "filter_file_name"?: string;
+  "filter_file_name_contains"?: string;
+  "filter_id"?: number;
+  "filter_object_key"?: string;
+  "filter_object_key_contains"?: string;
+  "filter_sha256"?: string;
+  "filter_sha256_contains"?: string;
+  "filter_size_bytes"?: number;
+};
+export type ListChallengeFileRequest = {
+  "query"?: ListChallengeFileQuery;
+} &
+  Req;
+
+export async function listChallengeFile(client: VsrClient, params: ListChallengeFileRequest = {}): Promise<Schemas.ChallengeFileListResponse> {
+  return client.request<Schemas.ChallengeFileListResponse>({
+    method: "GET",
+    path: "/challenge-files",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+  });
+}
+
+export type CreateChallengeFileRequest = {
+  "body": Schemas.ChallengeFileCreate;
+} &
+  Req;
+
+export async function createChallengeFile(client: VsrClient, params: CreateChallengeFileRequest): Promise<void> {
+  return client.request<void>({
+    method: "POST",
+    path: "/challenge-files",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CountChallengeFileQuery = DR<"filter_created_at" | "filter_updated_at">
+  & {
+  "filter_challenge_id"?: number;
+  "filter_content_type"?: string;
+  "filter_content_type_contains"?: string;
+  "filter_description"?: string;
+  "filter_description_contains"?: string;
+  "filter_download_url"?: string;
+  "filter_download_url_contains"?: string;
+  "filter_file_name"?: string;
+  "filter_file_name_contains"?: string;
+  "filter_id"?: number;
+  "filter_object_key"?: string;
+  "filter_object_key_contains"?: string;
+  "filter_sha256"?: string;
+  "filter_sha256_contains"?: string;
+  "filter_size_bytes"?: number;
+};
+export type CountChallengeFileRequest = {
+  "query"?: CountChallengeFileQuery;
+} &
+  Req;
+
+export async function countChallengeFile(client: VsrClient, params: CountChallengeFileRequest = {}): Promise<Schemas.CountResponse> {
+  return client.request<Schemas.CountResponse>({
+    method: "GET",
+    path: "/challenge-files/count",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+  });
+}
+
+export type GetChallengeFileRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function getChallengeFile(client: VsrClient, params: GetChallengeFileRequest): Promise<Schemas.ChallengeFile> {
+  return client.request<Schemas.ChallengeFile>({
+    method: "GET",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    ...r(params),
+  });
+}
+
+export type UpdateChallengeFileRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  {
+  "body": Schemas.ChallengeFileUpdate;
+} &
+  Req;
+
+export async function updateChallengeFile(client: VsrClient, params: UpdateChallengeFileRequest): Promise<void> {
+  return client.request<void>({
+    method: "PUT",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type DeleteChallengeFileRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function deleteChallengeFile(client: VsrClient, params: DeleteChallengeFileRequest): Promise<void> {
+  return client.request<void>({
+    method: "DELETE",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export type ListChallengeHintQuery = Page<"created_at" | "updated_at" | "body" | "challenge_id" | "id" | "sort_order" | "title">
   & DR<"filter_created_at" | "filter_updated_at">
   & {
@@ -843,6 +976,44 @@ export async function PublishChallenge(client: VsrClient, params: PublishChallen
     path: interpolatePath("/challenges/{id}/publish", params.path),
     ...r(params),
     requiresBearerAuth: true,
+  });
+}
+
+export type ListChallengeFileByChallengesQuery = Page<"created_at" | "updated_at" | "challenge_id" | "content_type" | "description" | "download_url" | "file_name" | "id" | "object_key" | "sha256" | "size_bytes">
+  & DR<"filter_created_at" | "filter_updated_at">
+  & {
+  "filter_challenge_id"?: number;
+  "filter_content_type"?: string;
+  "filter_content_type_contains"?: string;
+  "filter_description"?: string;
+  "filter_description_contains"?: string;
+  "filter_download_url"?: string;
+  "filter_download_url_contains"?: string;
+  "filter_file_name"?: string;
+  "filter_file_name_contains"?: string;
+  "filter_id"?: number;
+  "filter_object_key"?: string;
+  "filter_object_key_contains"?: string;
+  "filter_sha256"?: string;
+  "filter_sha256_contains"?: string;
+  "filter_size_bytes"?: number;
+};
+export type ListChallengeFileByChallengesRequest = {
+  "path": {
+  "parent_id": number;
+};
+} &
+  {
+  "query"?: ListChallengeFileByChallengesQuery;
+} &
+  Req;
+
+export async function listChallengeFileByChallenges(client: VsrClient, params: ListChallengeFileByChallengesRequest): Promise<Schemas.ChallengeFileListResponse> {
+  return client.request<Schemas.ChallengeFileListResponse>({
+    method: "GET",
+    path: interpolatePath("/challenges/{parent_id}/challenge-files", params.path),
+    query: params.query as QueryParams | undefined,
+    ...r(params),
   });
 }
 
@@ -1905,6 +2076,24 @@ export async function listTeamMemberByTeams(client: VsrClient, params: ListTeamM
     path: interpolatePath("/teams/{parent_id}/team-members", params.path),
     query: params.query as QueryParams | undefined,
     ...r(params),
+  });
+}
+
+export type UploadChallengeFileUploadRequest = {
+  "body": {
+    "file": Blob;
+  };
+} &
+  Req;
+
+export async function uploadChallengeFileUpload(client: VsrClient, params: UploadChallengeFileUploadRequest): Promise<Schemas.StorageUploadResponse> {
+  return client.request<Schemas.StorageUploadResponse>({
+    method: "POST",
+    path: "/uploads/challenge-files",
+    body: params.body,
+    contentType: "multipart/form-data",
+    ...r(params),
+    requiresBearerAuth: true,
   });
 }
 

@@ -117,6 +117,8 @@ export type Challenge = {
   "created_at"?: (string) | null;
   "difficulty": "easy" | "medium" | "hard" | "insane";
   "event_id": number;
+  "file_count": number;
+  "files": Array<ChallengeFile>;
   "hints": Array<ChallengeHint>;
   "id"?: (number) | null;
   "points": number;
@@ -137,6 +139,8 @@ export type ChallengeInput = {
   "created_at"?: (DateTimeInput) | null;
   "difficulty": "easy" | "medium" | "hard" | "insane";
   "event_id": number;
+  "file_count": number;
+  "files": Array<ChallengeFileInput>;
   "hints": Array<ChallengeHintInput>;
   "id"?: (number) | null;
   "points": number;
@@ -162,6 +166,76 @@ export type ChallengeCreate = {
   "solve_count": number;
   "status": "draft" | "published" | "archived";
   "title": string;
+};
+
+export type ChallengeFile = {
+  "challenge_id": number;
+  "content_type"?: (string) | null;
+  "created_at"?: (string) | null;
+  "description"?: (string) | null;
+  "download_url": string;
+  "file_name": string;
+  "id"?: (number) | null;
+  "object_key"?: (string) | null;
+  "sha256"?: (string) | null;
+  "size_bytes": number;
+  "updated_at"?: (string) | null;
+};
+
+export type ChallengeFileInput = {
+  "challenge_id": number;
+  "content_type"?: (string) | null;
+  "created_at"?: (DateTimeInput) | null;
+  "description"?: (string) | null;
+  "download_url": string;
+  "file_name": string;
+  "id"?: (number) | null;
+  "object_key"?: (string) | null;
+  "sha256"?: (string) | null;
+  "size_bytes": number;
+  "updated_at"?: (DateTimeInput) | null;
+};
+
+export type ChallengeFileCreate = {
+  "challenge_id": number;
+  "content_type"?: (string) | null;
+  "description"?: (string) | null;
+  "download_url": string;
+  "file_name": string;
+  "object_key"?: (string) | null;
+  "sha256"?: (string) | null;
+  "size_bytes": number;
+};
+
+export type ChallengeFileListResponse = {
+  "count": number;
+  "items": Array<ChallengeFile>;
+  "limit"?: (number) | null;
+  "next_cursor"?: (string) | null;
+  "next_offset"?: (number) | null;
+  "offset": number;
+  "total": number;
+};
+
+export type ChallengeFileListResponseInput = {
+  "count": number;
+  "items": Array<ChallengeFileInput>;
+  "limit"?: (number) | null;
+  "next_cursor"?: (string) | null;
+  "next_offset"?: (number) | null;
+  "offset": number;
+  "total": number;
+};
+
+export type ChallengeFileUpdate = {
+  "challenge_id": number;
+  "content_type"?: (string) | null;
+  "description"?: (string) | null;
+  "download_url": string;
+  "file_name": string;
+  "object_key"?: (string) | null;
+  "sha256"?: (string) | null;
+  "size_bytes": number;
 };
 
 export type ChallengeHint = {
@@ -549,6 +623,15 @@ export type SolveUpdate = {
   "solver_handle": string;
   "submitted_flag": string;
   "team_id": number;
+};
+
+export type StorageUploadResponse = {
+  "backend": string;
+  "content_type"?: (string) | null;
+  "file_name": string;
+  "object_key": string;
+  "public_url"?: (string) | null;
+  "size_bytes": number;
 };
 
 export type Team = {

@@ -10,20 +10,49 @@
     <canvas id="webgpu-bg" class="webgpu-bg-canvas" aria-hidden="true"></canvas>
     <div id="chart-tooltip" class="chart-tooltip is-hidden" role="tooltip"></div>
     <div id="app" class="hud-shell">
-      <aside class="sidebar" aria-label="Primary navigation">
+      <div id="mobile-nav-backdrop" class="mobile-nav-backdrop is-hidden" aria-hidden="true"></div>
+      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
         <div class="sidebar-top">
-          <div class="brand" id="brand-home" role="button" tabindex="0">
-            <span class="brand-emblem" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
-                <path d="M5 24L13 8h4.5L9.5 24H5z" fill="#f5a623" />
-                <path d="M14.5 24L22.5 8H27l-8 16h-4.5z" fill="#ffcf70" opacity="0.88" />
-                <path d="M11 16h10" stroke="#05070b" stroke-width="1.5" />
-              </svg>
-            </span>
-            <div class="brand-text">
-              <div class="brand-name">FLAGFORGE</div>
-              <div class="brand-sub">CYBER CTF ARENA</div>
+          <div class="sidebar-header">
+            <div class="brand" id="brand-home" role="button" tabindex="0" title="FlagForge Overview">
+              <span class="brand-emblem" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                  <path d="M5 24L13 8h4.5L9.5 24H5z" fill="#f5a623" />
+                  <path d="M14.5 24L22.5 8H27l-8 16h-4.5z" fill="#ffcf70" opacity="0.88" />
+                  <path d="M11 16h10" stroke="#05070b" stroke-width="1.5" />
+                </svg>
+              </span>
+              <div class="brand-text">
+                <div class="brand-name">FLAGFORGE</div>
+                <div class="brand-sub">CYBER CTF ARENA</div>
+              </div>
             </div>
+
+            <button
+              type="button"
+              id="btn-sidebar-collapse"
+              class="nav-toggle-btn desktop-only"
+              aria-label="Collapse navigation menu"
+              aria-expanded="true"
+              title="Collapse / expand menu"
+            >
+              <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M11.5 4L6.5 9l5 5" />
+                <path d="M14.5 4L9.5 9l5 5" opacity="0.55" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="btn-mobile-close"
+              class="nav-toggle-btn mobile-only"
+              aria-label="Close navigation menu"
+              title="Close menu"
+            >
+              <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M4 4l10 10M14 4L4 14" />
+              </svg>
+            </button>
           </div>
 
           <nav class="side-nav" aria-label="Sections">
@@ -76,6 +105,16 @@
               <span class="side-count" id="nav-count-teams"></span>
             </button>
 
+            <button class="side-link is-hidden" data-view="account" id="nav-account">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <circle cx="10" cy="6.5" r="3.2" />
+                  <path d="M3.5 17c.8-3.4 3.3-5 6.5-5s5.7 1.6 6.5 5" />
+                </svg>
+              </span>
+              <span class="side-label">ACCOUNT</span>
+            </button>
+
             <button class="side-link is-hidden" data-view="organizer" id="nav-organizer">
               <span class="side-icon" aria-hidden="true">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -97,17 +136,46 @@
 
           <div id="auth-controls" class="sidebar-auth"></div>
 
-          <div class="sidebar-links">
+          <div id="sidebar-admin-links" class="sidebar-links is-hidden">
             <a href="/docs" target="_blank" rel="noreferrer">API DOCS</a>
             <span>&middot;</span>
             <a href="/openapi.json" target="_blank" rel="noreferrer">OPENAPI</a>
             <span>&middot;</span>
-            <a href="/account" target="_blank" rel="noreferrer">PORTAL</a>
+            <a href="/account/admin" target="_blank" rel="noreferrer">AUTH ADMIN</a>
           </div>
         </div>
       </aside>
 
       <div class="workspace">
+        <header class="mobile-topbar" aria-label="Mobile navigation bar">
+          <div class="mobile-topbar-left">
+            <button
+              type="button"
+              id="btn-mobile-menu"
+              class="mobile-menu-btn"
+              aria-label="Toggle navigation menu"
+              aria-expanded="false"
+              aria-controls="sidebar"
+            >
+              <span class="burger-lines" aria-hidden="true">
+                <span class="burger-line l1"></span>
+                <span class="burger-line l2"></span>
+                <span class="burger-line l3"></span>
+              </span>
+            </button>
+            <div class="mobile-brand" id="mobile-brand-home" role="button" tabindex="0">
+              <svg viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+                <path d="M5 24L13 8h4.5L9.5 24H5z" fill="#f5a623" />
+                <path d="M14.5 24L22.5 8H27l-8 16h-4.5z" fill="#ffcf70" opacity="0.88" />
+                <path d="M11 16h10" stroke="#05070b" stroke-width="1.5" />
+              </svg>
+              <span class="mobile-brand-name">FLAGFORGE</span>
+            </div>
+            <span class="mobile-view-chip" id="mobile-active-view">// OVERVIEW</span>
+          </div>
+          <div id="mobile-quick-action" class="mobile-topbar-right"></div>
+        </header>
+
         <div class="hud-frame-top" aria-hidden="true">
           <svg class="hud-bevel-svg" viewBox="0 0 1200 44" preserveAspectRatio="none" fill="none">
             <defs>
@@ -134,6 +202,7 @@
           <section id="view-challenges" class="view-panel is-hidden"></section>
           <section id="view-scoreboard" class="view-panel is-hidden"></section>
           <section id="view-teams" class="view-panel is-hidden"></section>
+          <section id="view-account" class="view-panel is-hidden"></section>
           <section id="view-organizer" class="view-panel is-hidden"></section>
         </main>
 
@@ -143,7 +212,7 @@
             <span>FLAGFORGE CTF // CONTRACT: <code>vsr.config.ts</code> &rarr; <code>api.eon</code></span>
             <span class="gpu-badge" id="gpu-backend-badge">GPU // INIT</span>
           </div>
-          <div class="hud-footer-right">
+          <div id="hud-footer-admin-links" class="hud-footer-right is-hidden">
             <a href="/docs" target="_blank" rel="noreferrer">SWAGGER /DOCS</a>
             <a href="/account/admin" target="_blank" rel="noreferrer">AUTH ADMIN</a>
           </div>

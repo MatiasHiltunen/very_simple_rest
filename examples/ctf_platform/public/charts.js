@@ -710,6 +710,114 @@ export function renderLiveNetworkGraph({ teams, events, registrations, solves })
 }
 
 /**
+ * 7. Anti-Cheat Inter-Solve Cadence & Burst Anomaly Chart
+ *    Plots exact chronological interval (seconds) between consecutive captures
+ *    by the same squad, highlighting sub-30s burst anomalies in red-amber.
+ */
+export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
+  if (!solves || solves.length < 2) {
+    return renderEmptyChart(
+      "INSUFFICIENT CAPTURE PAIRS FOR CADENCE ANALYSIS",
+      "At least 2 verified captures are required to measure inter-solve intervals and detect rapid-fire burst patterns.",
+      188
+    );
+  }
+
+  const ordered = [...solves]
+    .map((s) => ({ ...s, _ms: parseTimestamp(s.created_at) ?? 0 }))
+    .sort((a, b) => a._ms - b._ms || (a.id ?? 0) - (b.id ?? 0));
+
+  const lastByTeam = new Map();
+  const points = [];
+  for (const s of ordered) {
+    const prev = lastByTeam.get(s.team_id);
+    if (prev && s._ms && prev._ms) {
+      const deltaSec = Math.max(0, Math.round((s._ms - prev._ms) / 1000));
+      const team = teams?.find((t) => t.id === s.team_id);
+      const ch = challenges?.find((c) => c.id === s.challenge_id);
+      points.push({
+        solve: s,
+        deltaSec,
+        isBurst: deltaSec <= 30,
+        isFast: deltaSec > 30 && deltaSec <= 90,
+        teamLabel: team ? `[${team.tag}]` : `#${s.team_id}`,
+        chTitle: ch?.title || `Target #${s.challenge_id}`,
+      });
+    }
+    lastByTeam.set(s.team_id, s);
+  }
+
+  if (points.length === 0) {
+    return renderEmptyChart(
+      "0 CONSECUTIVE SAME-SQUAD CAPTURES YET",
+      "Cadence anomaly bars plot automatically once a squad records 2 or more captures.",
+      188
+    );
+  }
+
+  const width = 640;
+  const height = 192;
+  const padL = 52;
+  const padR = 20;
+  const padT = 18;
+  const padB = 34;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  const maxSec = Math.max(120, Math.min(3600, ...points.map((p) => p.deltaSec)));
+  const clampSec = (v) => Math.min(maxSec, v);
+  const mapY = (sec) => padT + plotH - (clampSec(sec) / maxSec) * plotH;
+  const burstY = Math.round(mapY(30) * 10) / 10;
+
+  const colW = plotW / points.length;
+  const bars = points
+    .map((p, i) => {
+      const bw = Math.min(28, Math.max(8, colW * 0.48));
+      const bx = padL + i * colW + (colW - bw) / 2;
+      const topY = mapY(p.deltaSec);
+      const bh = Math.max(4, padT + plotH - topY);
+      const fill = p.isBurst
+        ? "rgba(248, 113, 113, 0.72)"
+        : p.isFast
+          ? "rgba(245, 166, 35, 0.55)"
+          : "rgba(52, 211, 153, 0.45)";
+      const stroke = p.isBurst ? "#f87171" : p.isFast ? "#ffd07a" : "#34d399";
+      const tip = `${p.teamLabel} -> ${p.chTitle} | Interval: ${p.deltaSec}s (${p.solve.solver_handle}) · ${
+        p.isBurst ? "ALERT: SUB-30S BURST" : p.isFast ? "FAST CADENCE" : "NORMAL CADENCE"
+      }`;
+      return `
+        <g class="chart-hit" data-chart-tip="${escapeHtml(tip)}">
+          <rect x="${padL + i * colW}" y="${padT}" width="${colW}" height="${plotH}" fill="transparent" />
+          <rect x="${bx}" y="${topY}" width="${bw}" height="${bh}" fill="${fill}" stroke="${stroke}" stroke-width="1.1" />
+          <text x="${bx + bw / 2}" y="${padT + plotH + 14}" text-anchor="middle" fill="#647187" font-family="monospace" font-size="8">${escapeHtml(
+        p.teamLabel
+      )}</text>
+          <text x="${bx + bw / 2}" y="${padT + plotH + 25}" text-anchor="middle" fill="${
+        p.isBurst ? "#f87171" : "#647187"
+      }" font-family="monospace" font-size="8">${p.deltaSec}s</text>
+        </g>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="chart-legend">
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f87171;"></span><span>&le;30s BURST ALERT</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f5a623;"></span><span>31–90s FAST</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#34d399;"></span><span>&gt;90s NORMAL</span></span>
+    </div>
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Inter-solve cadence intervals in seconds">
+      <rect x="${padL}" y="${burstY}" width="${plotW}" height="${Math.max(2, padT + plotH - burstY)}" fill="rgba(248, 113, 113, 0.08)" />
+      <line x1="${padL}" y1="${burstY}" x2="${padL + plotW}" y2="${burstY}" stroke="#f87171" stroke-opacity="0.55" stroke-dasharray="4 4" />
+      <text x="${padL - 8}" y="${burstY + 3}" text-anchor="end" fill="#f87171" font-family="monospace" font-size="8">30s</text>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="rgba(180,196,220,0.22)" />
+      <text x="${padL - 8}" y="${padT + 4}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">${maxSec}s</text>
+      <text x="${padL - 8}" y="${padT + plotH + 3}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">0s</text>
+      ${bars}
+    </svg>
+  `;
+}
+
+/**
  * Delegated hover tooltip controller (zero inline event handlers, 100% CSP safe).
  */
 export function initChartTooltips() {

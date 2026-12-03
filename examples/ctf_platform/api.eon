@@ -206,6 +206,7 @@ resources: [
 						"attachment_url"
 						"author_handle"
 						"solve_count"
+						"file_count"
 						"viewer_solved"
 						"created_at"
 						"updated_at"
@@ -227,8 +228,10 @@ resources: [
 						"attachment_url"
 						"author_handle"
 						"solve_count"
+						"file_count"
 						"viewer_solved"
 						"hints"
+						"files"
 						"created_at"
 						"updated_at"
 					]
@@ -264,6 +267,30 @@ resources: [
 				{
 					from: "event_id"
 					name: "event_id"
+				}
+				{
+					aggregate: {
+						from: "ChallengeFile"
+						op: "Count"
+						where: {
+							challenge_id: "$id"
+						}
+					}
+					name: "file_count"
+				}
+				{
+					embed: {
+						from: "ChallengeFile"
+						limit: 25
+						sort: {
+							by: "id"
+							order: "Asc"
+						}
+						where: {
+							challenge_id: "$id"
+						}
+					}
+					name: "files"
 				}
 				{
 					embed: {
@@ -518,6 +545,156 @@ resources: [
 			update: "admin"
 		}
 		table: "ctf_challenge"
+		use: ["Timestamps"]
+	}
+	{
+		access: {
+			read: "public"
+		}
+		api_name: "challenge-files"
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "challenge_id"
+				nullable: false
+				relation: {
+					nested_route: true
+					on_delete: "Cascade"
+					references: "ctf_challenge.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 140
+					}
+				}
+				generated: "None"
+				id: false
+				name: "content_type"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 240
+					}
+				}
+				generated: "None"
+				id: false
+				name: "description"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 500
+						min: 1
+					}
+				}
+				generated: "None"
+				id: false
+				name: "download_url"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 180
+						min: 1
+					}
+				}
+				generated: "None"
+				id: false
+				name: "file_name"
+				nullable: false
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 260
+					}
+				}
+				generated: "None"
+				id: false
+				name: "object_key"
+				nullable: true
+				transforms: ["trim"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 64
+					}
+				}
+				generated: "None"
+				id: false
+				name: "sha256"
+				nullable: true
+				transforms: ["trim", "lowercase"]
+				type: "String"
+				unique: false
+			}
+			{
+				garde: {
+					range: {
+						max: 104857600
+						min: 0
+					}
+				}
+				generated: "None"
+				id: false
+				name: "size_bytes"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+		]
+		indexes: [
+			{
+				fields: ["challenge_id"]
+				unique: false
+			}
+		]
+		list: {
+			default_limit: 100
+			max_limit: 200
+		}
+		name: "ChallengeFile"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			update: "admin"
+		}
+		table: "ctf_challenge_file"
 		use: ["Timestamps"]
 	}
 	{
@@ -2052,6 +2229,33 @@ static: {
 			dir: "public"
 			mode: "Spa"
 			mount: "/"
+		}
+	]
+}
+storage: {
+	backends: [
+		{
+			dir: "var/uploads"
+			kind: "Local"
+			name: "challenge_files"
+		}
+	]
+	public_mounts: [
+		{
+			backend: "challenge_files"
+			cache: "Revalidate"
+			mount: "/challenge-files"
+		}
+	]
+	uploads: [
+		{
+			backend: "challenge_files"
+			max_bytes: 26214400
+			name: "challenge_file_upload"
+			path: "uploads/challenge-files"
+			prefix: "artifacts"
+			require_auth: true
+			roles: ["admin"]
 		}
 	]
 }

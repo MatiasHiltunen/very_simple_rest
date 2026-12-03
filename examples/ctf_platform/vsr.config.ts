@@ -56,6 +56,33 @@ export default defineService({
       },
     ],
   },
+  storage: {
+    backends: [
+      {
+        name: "challenge_files",
+        kind: "Local",
+        dir: "var/uploads",
+      },
+    ],
+    public_mounts: [
+      {
+        mount: "/challenge-files",
+        backend: "challenge_files",
+        cache: "Revalidate",
+      },
+    ],
+    uploads: [
+      {
+        name: "challenge_file_upload",
+        path: "uploads/challenge-files",
+        backend: "challenge_files",
+        prefix: "artifacts",
+        max_bytes: 26_214_400,
+        require_auth: true,
+        roles: ["admin"],
+      },
+    ],
+  },
   security: {
     requests: {
       json_max_bytes: 1_048_576,
@@ -350,6 +377,28 @@ export default defineService({
               limit: 10,
             },
           },
+          file_count: {
+            aggregate: {
+              from: "ChallengeFile",
+              op: "Count",
+              where: {
+                challenge_id: "$id",
+              },
+            },
+          },
+          files: {
+            embed: {
+              from: "ChallengeFile",
+              where: {
+                challenge_id: "$id",
+              },
+              sort: {
+                by: "id",
+                order: "Asc",
+              },
+              limit: 25,
+            },
+          },
         },
         default_context: "card",
         contexts: {
@@ -367,6 +416,7 @@ export default defineService({
             "attachment_url",
             "author_handle",
             "solve_count",
+            "file_count",
             "viewer_solved",
             "created_at",
             "updated_at",
@@ -385,8 +435,10 @@ export default defineService({
             "attachment_url",
             "author_handle",
             "solve_count",
+            "file_count",
             "viewer_solved",
             "hints",
+            "files",
             "created_at",
             "updated_at",
           ],
@@ -515,6 +567,76 @@ export default defineService({
           nullable: true,
           transforms: ["trim"],
           garde: { length: { max: 8000 } },
+        },
+      },
+    },
+
+    ChallengeFile: {
+      table: "ctf_challenge_file",
+      api_name: "challenge-files",
+      use: ["Timestamps"],
+      access: {
+        read: "public",
+      },
+      roles: {
+        create: "admin",
+        update: "admin",
+        delete: "admin",
+      },
+      list: {
+        default_limit: 100,
+        max_limit: 200,
+      },
+      indexes: [
+        { fields: ["challenge_id"], unique: false },
+      ],
+      fields: {
+        id: { type: "I64", id: true, generated: "AutoIncrement" },
+        challenge_id: {
+          type: "I64",
+          relation: {
+            references: "ctf_challenge.id",
+            on_delete: "Cascade",
+            nested_route: true,
+          },
+        },
+        file_name: {
+          type: "String",
+          transforms: ["trim"],
+          garde: { length: { min: 1, max: 180 } },
+        },
+        download_url: {
+          type: "String",
+          transforms: ["trim"],
+          garde: { length: { min: 1, max: 500 } },
+        },
+        object_key: {
+          type: "String",
+          nullable: true,
+          transforms: ["trim"],
+          garde: { length: { max: 260 } },
+        },
+        content_type: {
+          type: "String",
+          nullable: true,
+          transforms: ["trim"],
+          garde: { length: { max: 140 } },
+        },
+        size_bytes: {
+          type: "I64",
+          garde: { range: { min: 0, max: 104_857_600 } },
+        },
+        sha256: {
+          type: "String",
+          nullable: true,
+          transforms: ["trim", "lowercase"],
+          garde: { length: { max: 64 } },
+        },
+        description: {
+          type: "String",
+          nullable: true,
+          transforms: ["trim"],
+          garde: { length: { max: 240 } },
         },
       },
     },

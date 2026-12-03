@@ -261,6 +261,63 @@ export async function verifyEmailAddress(client, params) {
   });
 }
 
+export async function listChallengeFile(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/challenge-files",
+    query: params.query,
+    ...r(params),
+  });
+}
+
+export async function createChallengeFile(client, params) {
+  return client.request({
+    method: "POST",
+    path: "/challenge-files",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function countChallengeFile(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/challenge-files/count",
+    query: params.query,
+    ...r(params),
+  });
+}
+
+export async function getChallengeFile(client, params) {
+  return client.request({
+    method: "GET",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    ...r(params),
+  });
+}
+
+export async function updateChallengeFile(client, params) {
+  return client.request({
+    method: "PUT",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function deleteChallengeFile(client, params) {
+  return client.request({
+    method: "DELETE",
+    path: interpolatePath("/challenge-files/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export async function listChallengeHint(client, params = {}) {
   return client.request({
     method: "GET",
@@ -452,6 +509,15 @@ export async function PublishChallenge(client, params) {
     path: interpolatePath("/challenges/{id}/publish", params.path),
     ...r(params),
     requiresBearerAuth: true,
+  });
+}
+
+export async function listChallengeFileByChallenges(client, params) {
+  return client.request({
+    method: "GET",
+    path: interpolatePath("/challenges/{parent_id}/challenge-files", params.path),
+    query: params.query,
+    ...r(params),
   });
 }
 
@@ -900,6 +966,17 @@ export async function listTeamMemberByTeams(client, params) {
     path: interpolatePath("/teams/{parent_id}/team-members", params.path),
     query: params.query,
     ...r(params),
+  });
+}
+
+export async function uploadChallengeFileUpload(client, params) {
+  return client.request({
+    method: "POST",
+    path: "/uploads/challenge-files",
+    body: params.body,
+    contentType: "multipart/form-data",
+    ...r(params),
+    requiresBearerAuth: true,
   });
 }
 

@@ -22,6 +22,7 @@ const SCENE_INDEX = {
   challenges: 1,
   scoreboard: 2,
   teams: 3,
+  account: 2,
   organizer: 4,
 };
 
