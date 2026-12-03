@@ -52,7 +52,6 @@ import {
   uploadChallengeFileUpload,
   verifyEmailAddress,
 } from "./gen/client/index.js";
-import { createWebGpuBackground } from "./webgpu-bg.js";
 import {
   initChartTooltips,
   renderAntiCheatCadenceChart,
@@ -92,6 +91,8 @@ const state = {
   events: [],
   selectedEventId: null,
   selectedEventDetail: null,
+  publishedCount: 0,
+  memberCount: 0,
   challenges: [],
   teams: [],
   teamMembers: [],
@@ -400,94 +401,180 @@ function pickBestDefaultEventId(events) {
 
 /* ─────────────────────────────── Data Loading ─────────────────────────────── */
 
+const viewCollections = {
+  challenges: () => listChallenge(client, { query: { limit: 200, sort: "points", order: "asc" } }),
+  teamMembers: () => listTeamMember(client, { query: { limit: 200, sort: "id", order: "asc" } }),
+  registrations: () => listEventRegistration(client, { query: { limit: 200, sort: "id", order: "desc" } }),
+  teamInvites: () => listTeamInvite(client, { query: { limit: 100 } }),
+  announcements: () => listAnnouncement(client, { query: { limit: 100, sort: "id", order: "desc" } }),
+  secrets: () => listChallengeSecret(client, { query: { limit: 200 } }),
+  adminUsers: () => listBuiltinAuthUsers(client, { query: { limit: 200 } }),
+};
+
+let dataRequests = new Map();
+let overviewReady = Promise.resolve();
+let renderVersion = 0;
+let refreshChrome = true;
+let dataToken = state.token;
+
+function clearPreviousSession() {
+  if (dataToken === state.token) return;
+  dataToken = state.token;
+  for (const key of Object.keys(viewCollections)) state[key] = [];
+  state.selectedEventDetail = null;
+  for (const panel of document.querySelectorAll(".view-panel")) panel.replaceChildren();
+}
+
+function fetchOnce(key, load) {
+  const requests = dataRequests;
+  if (!requests.has(key)) {
+    requests.set(key, load().catch((error) => {
+      requests.delete(key);
+      throw error;
+    }));
+  }
+  return requests.get(key);
+}
+
 async function loadSelectedEventDetail() {
-  if (!state.selectedEventId) {
+  const id = state.selectedEventId;
+  const requests = dataRequests;
+  if (!id) {
     state.selectedEventDetail = null;
     return;
   }
-  try {
-    state.selectedEventDetail = await getEvent(client, {
-      path: { id: state.selectedEventId },
-      query: { context: "detail" },
-    });
-  } catch {
-    state.selectedEventDetail = null;
+  const detail = await fetchOnce(`event:${id}`, async () => {
+    const event = await getEvent(client, { path: { id }, query: { context: "detail" } })
+      .catch(() => state.events.find((row) => row.id === id));
+    if (requests !== dataRequests || !event || Array.isArray(event.announcements)) return event;
+    const page = await listAnnouncement(client, { query: { filter_event_id: id, limit: 100, sort: "id", order: "desc" } });
+    return { ...event, announcements: page.items };
+  });
+  if (requests === dataRequests && id === state.selectedEventId) {
+    state.selectedEventDetail = detail;
   }
 }
 
-async function hydrateAccount() {
+async function hydrateAccount(requests) {
   if (!state.token) {
     state.account = null;
     return;
   }
   try {
-    state.account = await getAccountRecord(client);
+    const account = await getAccountRecord(client);
+    if (requests === dataRequests) state.account = account;
   } catch {
+    if (requests !== dataRequests) return;
     state.token = "";
     state.account = null;
     localStorage.removeItem(STORAGE_TOKEN_KEY);
+    clearPreviousSession();
   }
 }
 
-async function refreshAllData() {
-  await hydrateAccount();
-
-  const [eventsRes, challengesRes, teamsRes, membersRes, regsRes, solvesRes, announcementsRes] =
-    await Promise.all([
-      listEvent(client, { query: { limit: 100, sort: "id", order: "desc" } }),
-      listChallenge(client, { query: { limit: 200, sort: "points", order: "asc" } }),
-      listTeam(client, { query: { limit: 200, sort: "total_solves", order: "desc" } }),
-      listTeamMember(client, { query: { limit: 200, sort: "id", order: "asc" } }),
-      listEventRegistration(client, { query: { limit: 200, sort: "id", order: "desc" } }),
-      listSolve(client, { query: { limit: 200, sort: "id", order: "asc" } }),
-      listAnnouncement(client, { query: { limit: 100, sort: "id", order: "desc" } }),
-    ]);
-
-  state.events = eventsRes.items || [];
-  state.challenges = challengesRes.items || [];
-  state.teams = teamsRes.items || [];
-  state.teamMembers = membersRes.items || [];
-  state.registrations = regsRes.items || [];
-  state.solves = solvesRes.items || [];
-  state.announcements = announcementsRes.items || [];
-
-  if (state.account) {
-    try {
-      const invitesRes = await listTeamInvite(client, { query: { limit: 100 } });
-      state.teamInvites = invitesRes.items || [];
-    } catch {
-      state.teamInvites = [];
-    }
-  } else {
-    state.teamInvites = [];
+async function aggregateCount(page, field, fetchCount) {
+  const rows = page.items;
+  if (rows.length === page.total && rows.every((row) => row[field] != null)) {
+    return rows.reduce((sum, row) => sum + Number(row[field]), 0);
   }
+  // A partial page of events or teams cannot supply a global count.
+  return (await fetchCount()).total;
+}
 
-  if (isAdmin()) {
-    try {
-      const [secretsRes, usersRes] = await Promise.all([
-        listChallengeSecret(client, { query: { limit: 200 } }),
-        listBuiltinAuthUsers(client, { query: { limit: 200 } }),
-      ]);
-      state.secrets = secretsRes.items || [];
-      state.adminUsers = usersRes.items || [];
-    } catch {
-      state.secrets = [];
-      state.adminUsers = [];
-    }
-  } else {
-    state.secrets = [];
-    state.adminUsers = [];
-  }
+async function loadOverview(requests) {
+  await hydrateAccount(requests);
+  if (requests !== dataRequests) return;
+  const [events, teams, solves] = await Promise.all([
+    listEvent(client, { query: { limit: 100, sort: "id", order: "desc" } }),
+    listTeam(client, { query: { limit: 200, sort: "total_solves", order: "desc" } }),
+    listSolve(client, { query: { limit: 200, sort: "id", order: "asc" } }),
+  ]);
+  if (requests !== dataRequests) return;
+  const [publishedCount, memberCount] = await Promise.all([
+    aggregateCount(events, "published_challenges", () => listChallenge(client, { query: { filter_status: "published", limit: 1 } })),
+    aggregateCount(teams, "member_count", () => listTeamMember(client, { query: { limit: 1 } })),
+  ]);
+  if (requests !== dataRequests) return;
+  state.events = events.items;
+  state.teams = teams.items;
+  state.solves = solves.items;
+  state.publishedCount = publishedCount;
+  state.memberCount = memberCount;
 
   if (!state.selectedEventId || !state.events.some((e) => e.id === state.selectedEventId)) {
     state.selectedEventId = pickBestDefaultEventId(state.events);
   }
 
-  await loadSelectedEventDetail();
+  bgEngine?.setActivity(Math.min(1, state.solves.length / Math.max(1, publishedCount)));
+}
 
-  bgEngine?.setActivity(Math.min(1, state.solves.length / Math.max(1, state.challenges.length)));
-  renderChrome();
-  renderCurrentView();
+async function loadCollection(key) {
+  const requests = dataRequests;
+  try {
+    const page = await fetchOnce(key, viewCollections[key]);
+    if (requests === dataRequests) state[key] = page.items;
+  } catch (error) {
+    if (requests !== dataRequests) return;
+    if (!["teamInvites", "secrets", "adminUsers"].includes(key)) throw error;
+    state[key] = [];
+    showToast(apiErrorMessage(error), "error");
+  }
+}
+
+const viewLists = {
+  events: [],
+  challenges: ["challenges"],
+  scoreboard: ["challenges", "registrations"],
+  teams: ["teamMembers", "registrations"],
+  account: ["challenges"],
+  organizer: Object.keys(viewCollections),
+};
+
+function loadViewData(view) {
+  const keys = new Set(viewLists[view]);
+  if (state.account) {
+    keys.add("teamMembers"); // The signed-in navigation includes the active team.
+    if (view === "events" || view === "challenges") keys.add("registrations");
+    if (view === "teams") keys.add("teamInvites");
+  }
+  const pending = Array.from(keys, loadCollection);
+  if (view === "events") pending.push(loadSelectedEventDetail());
+  return Promise.all(pending);
+}
+
+async function renderLoadedView() {
+  const version = ++renderVersion;
+  const view = state.view;
+  const panel = document.getElementById(`view-${view}`);
+  if (!panel.hasChildNodes()) panel.textContent = "Loading…";
+  try {
+    await overviewReady;
+    if (version !== renderVersion) return;
+    if ((view === "organizer" && !isAdmin()) || (view === "account" && !state.account)) {
+      panel.replaceChildren();
+      return setView("events");
+    }
+    await loadViewData(view);
+    if (version !== renderVersion) return;
+    if (refreshChrome) {
+      renderChrome();
+      refreshChrome = false;
+    }
+    renderCurrentView();
+  } catch (error) {
+    if (version !== renderVersion) return;
+    panel.innerHTML = `<div class="empty-state" role="status"><p>${escapeHtml(apiErrorMessage(error, "Could not load view"))}</p>
+      <button class="btn btn-sm" type="button">Retry</button></div>`;
+    panel.querySelector("button").addEventListener("click", refreshAllData);
+  }
+}
+
+function refreshAllData() {
+  dataRequests = new Map();
+  refreshChrome = true;
+  clearPreviousSession();
+  overviewReady = loadOverview(dataRequests);
+  return renderLoadedView();
 }
 
 function isSidebarCollapsed() {
@@ -551,7 +638,7 @@ function setView(viewName) {
   document.querySelectorAll(".view-panel").forEach((panel) => {
     panel.classList.toggle("is-hidden", panel.id !== `view-${viewName}`);
   });
-  renderCurrentView();
+  return renderLoadedView();
 }
 
 function renderChrome() {
@@ -563,7 +650,7 @@ function renderChrome() {
   document.getElementById("sidebar-admin-links")?.classList.toggle("is-hidden", !admin);
   document.getElementById("hud-footer-admin-links")?.classList.toggle("is-hidden", !admin);
 
-  const publishedCount = state.challenges.filter((c) => c.status === "published").length;
+  const publishedCount = state.publishedCount;
   document.getElementById("nav-count-events").textContent = state.events.length
     ? String(state.events.length).padStart(2, "0")
     : "";
@@ -836,7 +923,6 @@ async function handleLogout() {
   state.adminUsers = [];
   localStorage.removeItem(STORAGE_TOKEN_KEY);
   localStorage.removeItem(STORAGE_TEAM_KEY);
-  if (state.view === "organizer" || state.view === "account") state.view = "events";
   showToast("Session terminated.", "info");
   await refreshAllData();
 }
@@ -847,13 +933,12 @@ function renderEventsView() {
   const container = document.getElementById("view-events");
   const activeTeam = getActiveTeam();
   const liveCount = state.events.filter((e) => e.status === "live").length;
-  const publishedChallenges = state.challenges.filter((c) => c.status === "published").length;
+  const publishedChallenges = state.publishedCount;
 
-  const selectedEvent =
-    state.selectedEventDetail || state.events.find((e) => e.id === state.selectedEventId) || null;
-  const eventAnnouncements = selectedEvent?.announcements?.length
-    ? selectedEvent.announcements
-    : state.announcements.filter((a) => a.event_id === selectedEvent?.id);
+  const selectedEvent = state.selectedEventDetail?.id === state.selectedEventId
+    ? state.selectedEventDetail
+    : state.events.find((e) => e.id === state.selectedEventId);
+  const eventAnnouncements = selectedEvent?.announcements ?? [];
 
   container.innerHTML = `
     <section class="hud-panel overview-hero">
@@ -876,7 +961,7 @@ function renderEventsView() {
           <div class="kpi-item">
             <span class="kpi-label">TEAMS</span>
             <span class="kpi-value">${state.teams.length}</span>
-            <span class="kpi-delta">${state.teamMembers.length} OPERATORS</span>
+            <span class="kpi-delta">${state.memberCount} OPERATORS</span>
           </div>
           <div class="kpi-item">
             <span class="kpi-label">SOLVES</span>
@@ -906,7 +991,7 @@ function renderEventsView() {
       </div>
 
       <div class="hud-viewport-window" aria-hidden="true">
-        <span class="hud-coord-tag">WEBGPU // ORBITAL TELEMETRY</span>
+        <span class="hud-coord-tag">ORBITAL TELEMETRY</span>
         <span class="hud-coord-tag">${liveCount} LIVE OP${liveCount === 1 ? "" : "S"} &middot; ${publishedChallenges} TARGETS &middot; ${state.solves.length} CAPTURES</span>
       </div>
     </section>
@@ -1044,19 +1129,17 @@ function renderEventsView() {
   });
 
   container.querySelectorAll("[data-select-event]").forEach((card) => {
-    card.addEventListener("click", async (e) => {
+    card.addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       state.selectedEventId = Number(card.dataset.selectEvent);
-      await loadSelectedEventDetail();
-      renderEventsView();
+      setView("events");
     });
   });
 
   container.querySelectorAll("[data-enter-event]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
+    btn.addEventListener("click", (e) => {
       e.stopPropagation();
       state.selectedEventId = Number(btn.dataset.enterEvent);
-      await loadSelectedEventDetail();
       setView("challenges");
     });
   });
@@ -1114,24 +1197,15 @@ function renderChallengesView() {
     return true;
   });
 
-  const solvedCount = eventChallenges.filter((c) => isChallengeSolvedByActiveTeam(c.id)).length;
+  const teamSolvedIds = activeTeam
+    ? new Set(state.solves.filter((solve) => solve.team_id === activeTeam.id).map((solve) => solve.challenge_id))
+    : null;
+  const isSolved = (challenge) => teamSolvedIds ? teamSolvedIds.has(challenge.id) : challenge.viewer_solved;
+  const solvedChallenges = eventChallenges.filter(isSolved);
+  const solvedCount = solvedChallenges.length;
   const totalPoints = eventChallenges.reduce((sum, c) => sum + Number(c.points || 0), 0);
-  const earnedPoints = eventChallenges
-    .filter((c) => isChallengeSolvedByActiveTeam(c.id))
-    .reduce((sum, c) => sum + Number(c.points || 0), 0);
+  const earnedPoints = solvedChallenges.reduce((sum, c) => sum + Number(c.points || 0), 0);
   const pct = eventChallenges.length ? Math.round((solvedCount / eventChallenges.length) * 100) : 0;
-
-  const visibleChallenges = eventChallenges.filter((ch) => {
-    if (state.filters.hideSolved && isChallengeSolvedByActiveTeam(ch.id)) return false;
-    if (state.filters.category !== "all" && ch.category !== state.filters.category) return false;
-    if (state.filters.difficulty !== "all" && ch.difficulty !== state.filters.difficulty) return false;
-    if (state.filters.search) {
-      const q = state.filters.search.toLowerCase();
-      const hay = `${ch.title} ${ch.category} ${ch.prompt} ${ch.author_handle}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
 
   container.innerHTML = `
     <div class="view-header">
@@ -1221,16 +1295,14 @@ function renderChallengesView() {
       </label>
     </div>
 
-    ${
-      visibleChallenges.length === 0
-        ? `<div class="empty-state">
-            <p class="mono">NO TARGETS MATCH CURRENT FILTER PARAMETERS</p>
-            <p class="small">Switch operations or clear active filters.</p>
-          </div>`
-        : `<div class="grid-cards">
-            ${visibleChallenges
+    <div class="empty-state is-hidden" id="challenge-empty">
+      <p class="mono">NO TARGETS MATCH CURRENT FILTER PARAMETERS</p>
+      <p class="small">Switch operations or clear active filters.</p>
+    </div>
+    <div class="grid-cards" id="challenge-results">
+            ${eventChallenges
               .map((ch) => {
-                const solved = isChallengeSolvedByActiveTeam(ch.id);
+                const solved = isSolved(ch);
                 const fileCount = Number(ch.file_count ?? 0) + (ch.attachment_url && !ch.file_count ? 1 : 0);
                 const snippet = ch.prompt.replace(/\s+/g, " ").trim();
                 const preview = snippet.length > 136 ? `${snippet.slice(0, 136)}...` : snippet;
@@ -1274,42 +1346,67 @@ function renderChallengesView() {
                 `;
               })
               .join("")}
-          </div>`
-    }
+    </div>
   `;
+
+  const results = container.querySelector("#challenge-results");
+  const empty = container.querySelector("#challenge-empty");
+  const cards = eventChallenges.map((challenge, index) => ({
+    challenge,
+    element: results.children[index],
+    searchText: `${challenge.title} ${challenge.category} ${challenge.prompt} ${challenge.author_handle}`.toLowerCase(),
+  }));
+  function filterCards() {
+    const { category, difficulty, search, hideSolved } = state.filters;
+    const query = search.toLowerCase();
+    let visible = 0;
+    for (const { challenge, element, searchText } of cards) {
+      const matches = (category === "all" || challenge.category === category)
+        && (difficulty === "all" || challenge.difficulty === difficulty)
+        && (!hideSolved || !isSolved(challenge))
+        && searchText.includes(query);
+      element.classList.toggle("is-hidden", !matches);
+      if (matches) visible++;
+    }
+    results.classList.toggle("is-hidden", visible === 0);
+    empty.classList.toggle("is-hidden", visible > 0);
+  }
+  filterCards();
 
   container.querySelector("#btn-refresh-challenges")?.addEventListener("click", () => refreshAllData());
   container.querySelector("#btn-reg-arena")?.addEventListener("click", async () => {
     if (activeEvent) await registerActiveTeamForEvent(activeEvent.id);
   });
 
-  container.querySelectorAll("[data-cat-pill]").forEach((pill) => {
+  const pills = container.querySelectorAll("[data-cat-pill]");
+  pills.forEach((pill) => {
     pill.addEventListener("click", () => {
       state.filters.category = pill.dataset.catPill;
-      renderChallengesView();
+      pills.forEach((button) => button.classList.toggle("is-active", button === pill));
+      filterCards();
     });
   });
 
-  container.querySelector("#filter-event")?.addEventListener("change", async (e) => {
+  container.querySelector("#filter-event")?.addEventListener("change", (e) => {
     state.selectedEventId = Number(e.target.value);
-    await loadSelectedEventDetail();
     renderChallengesView();
   });
   container.querySelector("#filter-difficulty")?.addEventListener("change", (e) => {
     state.filters.difficulty = e.target.value;
-    renderChallengesView();
+    filterCards();
   });
   container.querySelector("#filter-search")?.addEventListener("input", (e) => {
     state.filters.search = e.target.value;
-    renderChallengesView();
+    filterCards();
   });
   container.querySelector("#filter-hide-solved")?.addEventListener("change", (e) => {
     state.filters.hideSolved = e.target.checked;
-    renderChallengesView();
+    filterCards();
   });
 
-  container.querySelectorAll("[data-open-challenge]").forEach((card) => {
-    card.addEventListener("click", () => openChallengeModal(Number(card.dataset.openChallenge)));
+  results.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-open-challenge]");
+    if (card) openChallengeModal(Number(card.dataset.openChallenge));
   });
 }
 
@@ -4843,19 +4940,33 @@ function bindGlobalListeners() {
   });
 }
 
-const bgCanvas = document.getElementById("webgpu-bg");
-if (bgCanvas) {
-  bgEngine = createWebGpuBackground(bgCanvas, {
-    onBackendReady: (label) => {
-      const badge = document.getElementById("gpu-backend-badge");
-      if (badge) badge.textContent = label;
-    },
-  });
-  bgEngine.setScene(state.view);
+function initBackground() {
+  const layer = document.getElementById("scene-background");
+  const badge = document.getElementById("gpu-backend-badge");
+  if (!layer || !badge) return;
+  async function start() {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", start);
+    try {
+      const { createWebGpuBackground } = await import("./webgpu-bg.js");
+      const canvas = document.createElement("canvas");
+      canvas.id = "webgpu-bg";
+      layer.replaceChildren(canvas);
+      bgEngine = createWebGpuBackground(canvas, {
+        onBackendReady: (label) => { badge.textContent = label; },
+      });
+      bgEngine.setScene(state.view);
+      bgEngine.setActivity(Math.min(1, state.solves.length / Math.max(1, state.publishedCount)));
+    } catch {
+      layer.replaceChildren();
+      badge.textContent = "STATIC BACKGROUND";
+    }
+  }
+  document.addEventListener("visibilitychange", start);
+  start();
 }
 
+initBackground();
 initChartTooltips();
 bindGlobalListeners();
-refreshAllData().catch((error) => {
-  showToast(apiErrorMessage(error, "Failed to connect to FlagForge API"), "error");
-});
+refreshAllData();

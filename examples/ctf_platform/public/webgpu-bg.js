@@ -26,6 +26,9 @@ const SCENE_INDEX = {
   organizer: 4,
 };
 
+const COMPACT_FRAME_MS = 1000 / 20;
+const COMPACT_PIXEL_BUDGET = 240_000;
+
 const WGSL_SHADER = /* wgsl */ `
 struct Uniforms {
   // x: time, y: width, z: height, w: pulse (0..1)
@@ -141,6 +144,12 @@ fn starDust(uv: vec2<f32>, t: f32) -> f32 {
   return sstepDown(0.07, 0.004, d) * twinkle * 0.34;
 }
 
+// Size the geometry against the short edge and keep its center in view in portrait.
+fn scene_position(uv: vec2<f32>, center: vec2<f32>, aspect: f32) -> vec2<f32> {
+  let anchor = vec2<f32>(select(center.x, 0.55, aspect < 1.0), center.y);
+  return (uv - anchor) * vec2<f32>(aspect, 1.0) / min(aspect, 1.0);
+}
+
 /* ─── Scene 0: Photorealistic Orbital Cyber Globe (Overview) ─── */
 fn scene_globe(uv: vec2<f32>, t: f32, mouse: vec2<f32>, aspect: f32) -> vec3<f32> {
   let amber = vec3<f32>(0.96, 0.63, 0.14);
@@ -150,7 +159,7 @@ fn scene_globe(uv: vec2<f32>, t: f32, mouse: vec2<f32>, aspect: f32) -> vec3<f32
 
   // Large dramatic globe positioned toward upper-right behind hero viewport
   let center = vec2<f32>(0.80, 0.60);
-  let p = (uv - center) * vec2<f32>(aspect, 1.0);
+  let p = scene_position(uv, center, aspect);
   let r = 0.44;
   let dist = length(p);
 
@@ -275,7 +284,7 @@ fn scene_cube(uv: vec2<f32>, t: f32, mouse: vec2<f32>, aspect: f32) -> vec3<f32>
   let slate = vec3<f32>(0.42, 0.52, 0.68);
 
   let center = vec2<f32>(0.76, 0.52);
-  let p = (uv - center) * vec2<f32>(aspect, 1.0);
+  let p = scene_position(uv, center, aspect);
 
   let ro = vec3<f32>(0.0, 0.0, 3.35);
   let rd = normalize(vec3<f32>(p, -1.75));
@@ -339,7 +348,7 @@ fn scene_telemetry_field(uv: vec2<f32>, t: f32, mouse: vec2<f32>, aspect: f32) -
   let slate = vec3<f32>(0.34, 0.44, 0.62);
 
   let center = vec2<f32>(0.74 + mouse.x * 0.03, 0.52 + mouse.y * 0.03);
-  let p = (uv - center) * vec2<f32>(aspect, 1.0);
+  let p = scene_position(uv, center, aspect);
   let r = length(p);
   let ang = atan2(p.y, p.x);
 
@@ -365,7 +374,7 @@ fn scene_constellation(uv: vec2<f32>, t: f32, mouse: vec2<f32>, aspect: f32) -> 
   let slate = vec3<f32>(0.42, 0.52, 0.70);
 
   let center = vec2<f32>(0.72, 0.52);
-  let p = (uv - center) * vec2<f32>(aspect, 1.0);
+  let p = scene_position(uv, center, aspect);
 
   var col = vec3<f32>(0.0);
 
@@ -498,7 +507,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
   // Reactive shockwave ring on verified solve / telemetry sync
   if (pulse > 0.005) {
-    let cp = (in.uv - vec2<f32>(0.72, 0.54)) * vec2<f32>(aspect, 1.0);
+    let cp = scene_position(in.uv, vec2<f32>(0.72, 0.54), aspect);
     let ringR = (1.0 - pulse) * 1.18;
     let ringD = abs(length(cp) - ringR);
     col += vec3<f32>(1.0, 0.84, 0.48) * sstepDown(0.030, 0.0, ringD) * pulse * 0.48;
@@ -517,7 +526,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 `;
 
 export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
-  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const compact = window.matchMedia("(max-width: 960px), (pointer: coarse), (hover: none)");
 
   const engineState = {
     backend: "initializing",
@@ -530,18 +540,58 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     mouseY: 0,
     targetMouseX: 0,
     targetMouseY: 0,
-    rafId: 0,
     destroyed: false,
-    startTime: performance.now(),
+    elapsed: 0,
     lastFrame: performance.now(),
   };
 
+  let drawFrame = null;
+  let releaseGpu = null;
+  let frameId = 0;
+  let frameTimer = 0;
+  function queueFrame() {
+    if (drawFrame && !frameId && !document.hidden && !engineState.destroyed) {
+      frameId = requestAnimationFrame(paint);
+    }
+  }
+  function paint(now) {
+    frameId = 0;
+    if (document.hidden || engineState.destroyed) return;
+    const started = performance.now();
+    drawFrame(now);
+    if (reducedMotion.matches || frameId || !drawFrame) return;
+    if (compact.matches) {
+      const drawMs = performance.now() - started;
+      // Leave time for input and scrolling when a frame is expensive on this device.
+      frameTimer = setTimeout(queueFrame, Math.max(COMPACT_FRAME_MS - drawMs, drawMs * 2));
+    } else {
+      queueFrame();
+    }
+  }
+  function cancelFrame() {
+    clearTimeout(frameTimer);
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+  }
+  function redraw() {
+    clearTimeout(frameTimer);
+    queueFrame();
+  }
+  function syncMotion() {
+    cancelFrame();
+    engineState.lastFrame = performance.now();
+    queueFrame();
+  }
+  document.addEventListener("visibilitychange", syncMotion);
+  reducedMotion.addEventListener("change", syncMotion);
+
   function handlePointerMove(e) {
-    if (!window.innerWidth || !window.innerHeight) return;
+    if (reducedMotion.matches || !window.innerWidth || !window.innerHeight) return;
     engineState.targetMouseX = (e.clientX / window.innerWidth) * 2 - 1;
     engineState.targetMouseY = -((e.clientY / window.innerHeight) * 2 - 1);
   }
   window.addEventListener("pointermove", handlePointerMove, { passive: true });
+  window.addEventListener("pointerdown", handlePointerMove, { passive: true });
 
   function setScene(viewName) {
     const next = SCENE_INDEX[viewName] ?? 0;
@@ -549,10 +599,13 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     engineState.prevScene = engineState.targetScene;
     engineState.targetScene = next;
     engineState.blend = 0.0;
+    redraw();
   }
 
   function pulse(intensity = 0.9) {
+    if (reducedMotion.matches) return;
     engineState.pulse = Math.max(engineState.pulse, Math.min(1.0, intensity));
+    redraw();
   }
 
   function setActivity(level) {
@@ -560,10 +613,14 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
   }
 
   function stepClock(now) {
-    const dt = Math.min(0.1, (now - engineState.lastFrame) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - engineState.lastFrame) / 1000));
     engineState.lastFrame = now;
-    const speed = reducedMotion ? 0.12 : 1.0;
-    const elapsed = ((now - engineState.startTime) / 1000) * speed;
+    if (reducedMotion.matches) {
+      engineState.blend = 1;
+      engineState.pulse = 0;
+      return engineState.elapsed;
+    }
+    engineState.elapsed += dt;
 
     engineState.mouseX += (engineState.targetMouseX - engineState.mouseX) * Math.min(1, dt * 4.5);
     engineState.mouseY += (engineState.targetMouseY - engineState.mouseY) * Math.min(1, dt * 4.5);
@@ -574,59 +631,68 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     if (engineState.pulse > 0.0) {
       engineState.pulse = Math.max(0.0, engineState.pulse - dt * 0.95);
     }
-    return { elapsed, dt };
+    return engineState.elapsed;
   }
 
+  function measureViewport() {
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    const limit = compact.matches ? Math.min(1, Math.sqrt(COMPACT_PIXEL_BUDGET / (width * height))) : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, limit);
+    return { w: Math.max(1, Math.floor(width * dpr)), h: Math.max(1, Math.floor(height * dpr)), dpr };
+  }
+  let viewport = measureViewport();
+  function onResize() {
+    viewport = measureViewport();
+    redraw();
+  }
+  window.addEventListener("resize", onResize);
+  compact.addEventListener("change", onResize);
+
   function sizeCanvas(target = canvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
-    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    const { w, h } = viewport;
     if (target.width !== w || target.height !== h) {
       target.width = w;
       target.height = h;
     }
-    return { w, h, dpr };
+    return viewport;
   }
 
   /* ─────────────────────────── Native WebGPU Path ─────────────────────────── */
   async function initWebGpu() {
-    if (!("gpu" in navigator) || !navigator.gpu) return false;
+    const gpu = navigator.gpu;
+    if (!gpu) return false;
 
-    const adapter =
-      (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ||
-      (await navigator.gpu.requestAdapter()) ||
-      (await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
-    if (!adapter) return false;
+    const adapter = await gpu.requestAdapter();
+    if (!adapter || engineState.destroyed) return false;
 
     const device = await adapter.requestDevice();
     if (!device) return false;
+    if (engineState.destroyed) {
+      device.destroy();
+      return false;
+    }
 
     const context = canvas.getContext("webgpu");
-    if (!context) return false;
+    if (!context) {
+      device.destroy();
+      return false;
+    }
 
-    const format = navigator.gpu.getPreferredCanvasFormat();
-    const configure = () => {
-      sizeCanvas(canvas);
-      context.configure({
-        device,
-        format,
-        alphaMode: "opaque",
-      });
+    const format = gpu.getPreferredCanvasFormat();
+    releaseGpu = () => {
+      context.unconfigure();
+      device.destroy();
     };
-    configure();
+    sizeCanvas(canvas);
+    context.configure({ device, format, alphaMode: "opaque" });
 
     const shaderModule = device.createShaderModule({
       label: "flagforge_cyberlab_bg",
       code: WGSL_SHADER,
     });
 
-    if (typeof shaderModule.getCompilationInfo === "function") {
-      const info = await shaderModule.getCompilationInfo();
-      const hasError = info.messages?.some((m) => m.type === "error");
-      if (hasError) return false;
-    }
-
-    const pipeline = device.createRenderPipeline({
+    const pipeline = await device.createRenderPipelineAsync({
       label: "flagforge_bg_pipeline",
       layout: "auto",
       vertex: { module: shaderModule, entryPoint: "vs_main" },
@@ -637,6 +703,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       },
       primitive: { topology: "triangle-list" },
     });
+    if (engineState.destroyed) return false;
 
     const uniformBuffer = device.createBuffer({
       size: 48,
@@ -653,19 +720,15 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
 
     device.lost.then(() => {
       lost = true;
-      if (!engineState.destroyed) startCanvas2dFallback();
-    });
-
-    window.addEventListener("resize", () => {
-      if (!lost && !engineState.destroyed) configure();
+      if (!engineState.destroyed && engineState.backend === "webgpu") startCanvas2dFallback();
     });
 
     engineState.backend = "webgpu";
     onBackendReady?.("WEBGPU // WGSL LIVE");
 
-    const frame = (now) => {
+    drawFrame = (now) => {
       if (engineState.destroyed || lost) return;
-      const { elapsed } = stepClock(now);
+      const elapsed = stepClock(now);
       const { w, h } = sizeCanvas(canvas);
 
       uniformData[0] = elapsed;
@@ -678,7 +741,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       uniformData[7] = engineState.prevScene;
       uniformData[8] = engineState.blend;
       uniformData[9] = engineState.activity;
-      uniformData[10] = reducedMotion ? 1.0 : 0.0;
+      uniformData[10] = reducedMotion.matches ? 1.0 : 0.0;
       uniformData[11] = w / Math.max(1, h);
 
       device.queue.writeBuffer(uniformBuffer, 0, uniformData);
@@ -687,8 +750,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       try {
         textureView = context.getCurrentTexture().createView();
       } catch {
-        configure();
-        engineState.rafId = requestAnimationFrame(frame);
+        startCanvas2dFallback();
         return;
       }
 
@@ -708,16 +770,18 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       pass.draw(3);
       pass.end();
       device.queue.submit([encoder.finish()]);
-
-      engineState.rafId = requestAnimationFrame(frame);
     };
 
-    engineState.rafId = requestAnimationFrame(frame);
+    redraw();
     return true;
   }
 
   /* ─────────────────── High-Detail Canvas 2D Fallback ─────────────────── */
   function startCanvas2dFallback() {
+    cancelFrame();
+    drawFrame = null;
+    releaseGpu?.();
+    releaseGpu = null;
     let targetCanvas = canvas;
     let ctx = targetCanvas.getContext("2d");
     if (!ctx && targetCanvas.parentNode) {
@@ -726,10 +790,38 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       targetCanvas = replacement;
       ctx = targetCanvas.getContext("2d");
     }
-    if (!ctx) return;
+    if (!ctx) {
+      targetCanvas.remove();
+      engineState.backend = "static";
+      onBackendReady?.("STATIC BACKGROUND");
+      return;
+    }
 
     engineState.backend = "canvas2d";
     onBackendReady?.("CANVAS-2D // FALLBACK");
+
+    // Reuse two city-light sprites. Only their projected position and brightness change.
+    function cityLight(hot) {
+      const sprite = document.createElement("canvas");
+      sprite.width = sprite.height = hot ? 64 : 14;
+      const center = sprite.width / 2;
+      const light = sprite.getContext("2d");
+      if (hot) {
+        const halo = light.createRadialGradient(center, center, 0, center, center, 6 * 5.2);
+        halo.addColorStop(0, "rgba(255, 210, 125, 0.75)");
+        halo.addColorStop(0.5, "rgba(245, 166, 35, 0.25)");
+        halo.addColorStop(1, "rgba(245, 166, 35, 0)");
+        light.fillStyle = halo;
+        light.fillRect(0, 0, sprite.width, sprite.height);
+      }
+      light.fillStyle = hot ? "#ffe09b" : "rgba(245, 166, 35, 0.9)";
+      light.beginPath();
+      light.arc(center, center, 6, 0, Math.PI * 2);
+      light.fill();
+      return sprite;
+    }
+    const warmLight = cityLight(false);
+    const brightLight = cityLight(true);
 
     // Pre-generate realistic clustered golden city-light points on sphere continents
     const clusterCenters = [
@@ -750,12 +842,15 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       for (let i = 0; i < c.count; i += 1) {
         const a = nextRand() * Math.PI * 2;
         const r = Math.pow(nextRand(), 0.72) * c.spread;
+        const lat = ((c.lat + Math.sin(a) * r * 0.7) * Math.PI) / 180;
+        const lon = ((c.lon + Math.cos(a) * r) * Math.PI) / 180;
         cityDots.push({
-          lat: ((c.lat + Math.sin(a) * r * 0.7) * Math.PI) / 180,
-          lon: ((c.lon + Math.cos(a) * r) * Math.PI) / 180,
+          x: Math.sin(lon) * Math.cos(lat),
+          y: Math.sin(lat),
+          z: Math.cos(lon) * Math.cos(lat),
           size: 0.9 + Math.pow(nextRand(), 2.2) * 2.4,
           phase: nextRand() * Math.PI * 2,
-          hot: nextRand() > 0.78,
+          sprite: nextRand() > 0.78 ? brightLight : warmLight,
         });
       }
     }
@@ -802,7 +897,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       // Clip inside sphere for lat/lon wireframe + city lights
       ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, cy, R - 1, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(0, R - 1), 0, Math.PI * 2);
       ctx.clip();
 
       ctx.strokeStyle = "rgba(155, 175, 210, 0.11)";
@@ -823,30 +918,17 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
 
       // Golden city-light clusters rotating smoothly
       const spin = elapsed * 0.18 + engineState.mouseX * 0.35;
+      const sinSpin = Math.sin(spin);
+      const cosSpin = Math.cos(spin);
       for (const dot of cityDots) {
-        const lon = dot.lon + spin;
-        const cosLat = Math.cos(dot.lat);
-        const z = Math.cos(lon) * cosLat;
+        const z = dot.z * cosSpin - dot.x * sinSpin;
         if (z < -0.05) continue;
-        const x = cx + Math.sin(lon) * cosLat * R;
-        const y = cy - Math.sin(dot.lat) * R * 0.92;
+        const x = cx + (dot.x * cosSpin + dot.z * sinSpin) * R;
+        const y = cy - dot.y * R * 0.92;
         const twinkle = 0.72 + 0.28 * Math.sin(elapsed * 2.4 + dot.phase);
-        const alpha = Math.min(1, (0.25 + z * 0.8) * twinkle);
-
-        if (dot.hot) {
-          const halo = ctx.createRadialGradient(x, y, 0, x, y, dot.size * 5.2 * dpr);
-          halo.addColorStop(0, `rgba(255, 210, 125, ${alpha * 0.75})`);
-          halo.addColorStop(0.5, `rgba(245, 166, 35, ${alpha * 0.25})`);
-          halo.addColorStop(1, "rgba(245, 166, 35, 0)");
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(x, y, dot.size * 5.2 * dpr, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = dot.hot ? `rgba(255, 224, 155, ${alpha})` : `rgba(245, 166, 35, ${alpha * 0.9})`;
-        ctx.beginPath();
-        ctx.arc(x, y, dot.size * dpr, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = Math.min(1, (0.25 + z * 0.8) * twinkle);
+        const width = dot.sprite.width * dot.size * dpr / 6;
+        ctx.drawImage(dot.sprite, x - width / 2, y - width / 2, width, width);
       }
       ctx.restore();
 
@@ -987,9 +1069,9 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       ctx.fillRect(cx - 7 * dpr, cy - 7 * dpr, 14 * dpr, 14 * dpr);
     };
 
-    const draw2d = (now) => {
+    drawFrame = (now) => {
       if (engineState.destroyed) return;
-      const { elapsed } = stepClock(now);
+      const elapsed = stepClock(now);
       const { w, h, dpr } = sizeCanvas(targetCanvas);
 
       ctx.save();
@@ -1011,7 +1093,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       }
       ctx.stroke();
 
-      const cx = w * 0.78 + engineState.mouseX * 14 * dpr;
+      const cx = w * (w < h ? 0.55 : 0.78) + engineState.mouseX * 14 * dpr;
       const cy = h * 0.38 - engineState.mouseY * 10 * dpr;
       const baseR = Math.min(w, h) * 0.34;
       const sc = engineState.targetScene;
@@ -1021,7 +1103,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       } else if (sc === 1 || sc === 4) {
         drawLayeredCube2d(elapsed, cx, h * 0.48, baseR * 0.62, dpr);
       } else if (sc === 3) {
-        drawConstellation2d(elapsed, w * 0.72, h * 0.48, baseR * 0.78, dpr);
+        drawConstellation2d(elapsed, w * (w < h ? 0.55 : 0.72), h * 0.48, baseR * 0.78, dpr);
       } else {
         // Precision telemetry field for Analysis
         for (let i = 1; i <= 4; i += 1) {
@@ -1046,10 +1128,9 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       }
 
       ctx.restore();
-      engineState.rafId = requestAnimationFrame(draw2d);
     };
 
-    engineState.rafId = requestAnimationFrame(draw2d);
+    redraw();
   }
 
   initWebGpu()
@@ -1067,8 +1148,15 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     getBackend: () => engineState.backend,
     destroy: () => {
       engineState.destroyed = true;
-      cancelAnimationFrame(engineState.rafId);
+      cancelFrame();
       window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerdown", handlePointerMove);
+      window.removeEventListener("resize", onResize);
+      compact.removeEventListener("change", onResize);
+      reducedMotion.removeEventListener("change", syncMotion);
+      document.removeEventListener("visibilitychange", syncMotion);
+      releaseGpu?.();
+      releaseGpu = null;
     },
   };
 }
