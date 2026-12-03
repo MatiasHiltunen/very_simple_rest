@@ -3,60 +3,152 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FlagForge CTF — Capture The Flag Platform</title>
+    <title>FLAGFORGE — Cyber CTF Operations</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div id="app" class="app-shell">
-      <header class="topbar">
-        <div class="brand" id="brand-home" role="button" tabindex="0">
-          <span class="brand-mark">FF</span>
-          <div>
-            <div class="brand-name">FlagForge CTF</div>
-            <div class="brand-sub">TypeScript VSR Platform</div>
+    <canvas id="webgpu-bg" class="webgpu-bg-canvas" aria-hidden="true"></canvas>
+    <div id="chart-tooltip" class="chart-tooltip is-hidden" role="tooltip"></div>
+    <div id="app" class="hud-shell">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <div class="sidebar-top">
+          <div class="brand" id="brand-home" role="button" tabindex="0">
+            <span class="brand-emblem" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <path d="M5 24L13 8h4.5L9.5 24H5z" fill="#f5a623" />
+                <path d="M14.5 24L22.5 8H27l-8 16h-4.5z" fill="#ffcf70" opacity="0.88" />
+                <path d="M11 16h10" stroke="#05070b" stroke-width="1.5" />
+              </svg>
+            </span>
+            <div class="brand-text">
+              <div class="brand-name">FLAGFORGE</div>
+              <div class="brand-sub">CYBER CTF ARENA</div>
+            </div>
           </div>
+
+          <nav class="side-nav" aria-label="Sections">
+            <button class="side-link is-active" data-view="events">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="2.5" y="2.5" width="6" height="6" />
+                  <rect x="11.5" y="2.5" width="6" height="6" />
+                  <rect x="2.5" y="11.5" width="6" height="6" />
+                  <rect x="11.5" y="11.5" width="6" height="6" />
+                </svg>
+              </span>
+              <span class="side-label">OVERVIEW</span>
+              <span class="side-count" id="nav-count-events"></span>
+            </button>
+
+            <button class="side-link" data-view="challenges">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <polygon points="10,2 18,6.5 18,13.5 10,18 2,13.5 2,6.5" />
+                  <path d="M2 6.5L10 11l8-4.5M10 11v7" />
+                </svg>
+              </span>
+              <span class="side-label">CHALLENGES</span>
+              <span class="side-count" id="nav-count-challenges"></span>
+            </button>
+
+            <button class="side-link" data-view="scoreboard">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M2.5 15.5l4.2-5 3.8 2.8 4-6.3 3 3.2" />
+                  <path d="M2.5 17.5h15" opacity="0.5" />
+                </svg>
+              </span>
+              <span class="side-label">ANALYSIS</span>
+            </button>
+
+            <button class="side-link" data-view="teams">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <circle cx="10" cy="10" r="2.2" />
+                  <circle cx="4" cy="4.5" r="1.6" />
+                  <circle cx="16" cy="4.5" r="1.6" />
+                  <circle cx="4" cy="15.5" r="1.6" />
+                  <circle cx="16" cy="15.5" r="1.6" />
+                  <path d="M5.4 5.7L8.3 8.5M14.6 5.7L11.7 8.5M5.4 14.3L8.3 11.5M14.6 14.3L11.7 11.5" />
+                </svg>
+              </span>
+              <span class="side-label">NETWORK</span>
+              <span class="side-count" id="nav-count-teams"></span>
+            </button>
+
+            <button class="side-link is-hidden" data-view="organizer" id="nav-organizer">
+              <span class="side-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M10 2.5L17.5 16H2.5L10 2.5z" />
+                  <path d="M10 7.5v4M10 13.8v.6" />
+                </svg>
+              </span>
+              <span class="side-label">LAB STUDIO</span>
+            </button>
+          </nav>
         </div>
 
-        <nav class="nav-tabs" aria-label="Main navigation">
-          <button class="nav-tab is-active" data-view="events">Events</button>
-          <button class="nav-tab" data-view="challenges">Challenges</button>
-          <button class="nav-tab" data-view="scoreboard">Scoreboard</button>
-          <button class="nav-tab" data-view="teams">Teams</button>
-          <button class="nav-tab nav-admin is-hidden" data-view="organizer" id="nav-organizer">
-            Organizer Studio
-          </button>
-        </nav>
-
-        <div class="topbar-actions">
-          <div id="active-team-wrap" class="active-team-wrap is-hidden">
+        <div class="sidebar-footer">
+          <div id="active-team-wrap" class="team-selector-box is-hidden">
+            <div class="micro-label">ACTIVE SQUAD</div>
             <label for="active-team-select" class="sr-only">Active team</label>
-            <select id="active-team-select" class="select-compact" title="Active team"></select>
+            <select id="active-team-select" class="select-sidebar" title="Active team"></select>
           </div>
-          <div id="auth-controls" class="auth-controls"></div>
-        </div>
-      </header>
 
-      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+          <div id="auth-controls" class="sidebar-auth"></div>
 
-      <main class="main-content">
-        <section id="view-events" class="view-panel"></section>
-        <section id="view-challenges" class="view-panel is-hidden"></section>
-        <section id="view-scoreboard" class="view-panel is-hidden"></section>
-        <section id="view-teams" class="view-panel is-hidden"></section>
-        <section id="view-organizer" class="view-panel is-hidden"></section>
-      </main>
+          <div class="sidebar-links">
+            <a href="/docs" target="_blank" rel="noreferrer">API DOCS</a>
+            <span>&middot;</span>
+            <a href="/openapi.json" target="_blank" rel="noreferrer">OPENAPI</a>
+            <span>&middot;</span>
+            <a href="/account" target="_blank" rel="noreferrer">PORTAL</a>
+          </div>
+        </div>
+      </aside>
 
-      <footer class="footer">
-        <div>
-          Powered by <strong>Very Simple REST</strong> (<code>vsr.config.ts</code> &rarr;
-          <code>api.eon</code> &rarr; generated browser client)
+      <div class="workspace">
+        <div class="hud-frame-top" aria-hidden="true">
+          <svg class="hud-bevel-svg" viewBox="0 0 1200 44" preserveAspectRatio="none" fill="none">
+            <defs>
+              <linearGradient id="hudRailGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#ffd07a" stop-opacity="0.72" />
+                <stop offset="28%" stop-color="#f5a623" stop-opacity="0.46" />
+                <stop offset="68%" stop-color="#9ba7bc" stop-opacity="0.18" />
+                <stop offset="100%" stop-color="#f5a623" stop-opacity="0.42" />
+              </linearGradient>
+            </defs>
+            <path d="M0 36 L26 10 L290 10 L312 32 L780 32 L804 10 L1200 10" stroke="url(#hudRailGrad)" stroke-width="1.2" />
+            <path d="M0 40 L28 14 L110 14" stroke="#f5a623" stroke-opacity="0.75" stroke-width="1.5" />
+            <circle cx="26" cy="10" r="2.2" fill="#ffd07a" />
+            <circle cx="312" cy="32" r="2" fill="#f5a623" fill-opacity="0.8" />
+            <circle cx="804" cy="10" r="2" fill="#f5a623" fill-opacity="0.7" />
+          </svg>
+          <div class="hud-version">// v1.0 &middot; VSR-TS</div>
         </div>
-        <div class="footer-links">
-          <a href="/account" target="_blank" rel="noreferrer">Account Portal</a>
-          <a href="/account/admin" target="_blank" rel="noreferrer">Auth Admin</a>
-          <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>
-        </div>
-      </footer>
+
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <main class="main-content">
+          <section id="view-events" class="view-panel"></section>
+          <section id="view-challenges" class="view-panel is-hidden"></section>
+          <section id="view-scoreboard" class="view-panel is-hidden"></section>
+          <section id="view-teams" class="view-panel is-hidden"></section>
+          <section id="view-organizer" class="view-panel is-hidden"></section>
+        </main>
+
+        <footer class="hud-footer">
+          <div class="hud-footer-left">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>FLAGFORGE CTF // CONTRACT: <code>vsr.config.ts</code> &rarr; <code>api.eon</code></span>
+            <span class="gpu-badge" id="gpu-backend-badge">GPU // INIT</span>
+          </div>
+          <div class="hud-footer-right">
+            <a href="/docs" target="_blank" rel="noreferrer">SWAGGER /DOCS</a>
+            <a href="/account/admin" target="_blank" rel="noreferrer">AUTH ADMIN</a>
+          </div>
+        </footer>
+      </div>
     </div>
 
     <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">

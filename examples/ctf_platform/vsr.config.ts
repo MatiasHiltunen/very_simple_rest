@@ -83,7 +83,7 @@ export default defineService({
       content_type_options: true,
       referrer_policy: "StrictOriginWhenCrossOrigin",
       content_security_policy:
-        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'",
+        "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; connect-src 'self'",
       permissions_policy: "camera=(), microphone=(), geolocation=()",
     },
     auth: {

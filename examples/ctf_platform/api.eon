@@ -2025,7 +2025,7 @@ security: {
 		origins_env: "CORS_ALLOWED_ORIGINS"
 	}
 	headers: {
-		content_security_policy: "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+		content_security_policy: "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; connect-src 'self'"
 		content_type_options: true
 		frame_options: "Deny"
 		permissions_policy: "camera=(), microphone=(), geolocation=()"
