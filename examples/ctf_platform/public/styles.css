@@ -2141,6 +2141,198 @@ tr:last-child td {
   display: none;
 }
 
+/* ─────────────── Phase A-D: Focus Rings, Skeletons, Markdown, HUD Toggles ─────────────── */
+
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible {
+  outline: none;
+  filter: drop-shadow(0 0 6px rgba(255, 208, 122, 0.92));
+}
+
+.hud-toggle-pill {
+  appearance: none;
+  cursor: pointer;
+  padding: 0.16rem 0.55rem;
+  border: 1px solid var(--amber-line);
+  background: rgba(245, 166, 35, 0.09);
+  color: var(--amber-bright);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.hud-toggle-pill:hover {
+  border-color: var(--amber-bright);
+  background: rgba(245, 166, 35, 0.2);
+}
+
+.hud-toggle-pill.is-off {
+  border-color: var(--hairline-strong);
+  background: rgba(100, 113, 135, 0.12);
+  color: var(--text-muted);
+}
+
+.status-dot.is-paused {
+  background: var(--text-muted);
+  box-shadow: none;
+  animation: none;
+}
+
+.countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.14rem 0.52rem;
+  border: 1px solid var(--amber-line-strong);
+  background: rgba(245, 166, 35, 0.12);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber-bright);
+  white-space: nowrap;
+}
+
+.skeleton-card {
+  min-height: 150px;
+  justify-content: center;
+}
+
+.skeleton-line {
+  height: 12px;
+  background: linear-gradient(
+    90deg,
+    rgba(180, 196, 220, 0.06) 25%,
+    rgba(245, 166, 35, 0.14) 50%,
+    rgba(180, 196, 220, 0.06) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonSweep 1.3s infinite linear;
+}
+
+.skeleton-line.w-35 { width: 35%; }
+.skeleton-line.w-60 { width: 60%; height: 16px; }
+.skeleton-line.w-80 { width: 80%; }
+.skeleton-line.w-100 { width: 100%; }
+
+@keyframes skeletonSweep {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.md-para {
+  margin: 0 0 0.6rem;
+  line-height: 1.62;
+}
+
+.md-para:last-child {
+  margin-bottom: 0;
+}
+
+.md-heading {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber-bright);
+  margin: 0.75rem 0 0.35rem;
+}
+
+.md-list {
+  margin: 0.35rem 0 0.65rem 1.2rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.md-code-block {
+  margin: 0.65rem 0;
+  border: 1px solid var(--amber-line);
+  background: rgba(3, 5, 10, 0.96);
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.65rem;
+  border-bottom: 1px solid var(--hairline);
+  background: rgba(245, 166, 35, 0.06);
+}
+
+.md-code-pre {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--amber-bright);
+  line-height: 1.55;
+}
+
+.hbar-row.is-clickable,
+tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+.modal-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.capture-banner {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.18), rgba(52, 211, 153, 0.04));
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--success);
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 768px) {
+  .subtabs,
+  .pill-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 0.5rem;
+  }
+
+  .subtabs::-webkit-scrollbar,
+  .pill-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .subtab,
+  .filter-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .table-wrap {
+    position: relative;
+    background-image:
+      linear-gradient(to right, rgba(9, 13, 20, 0.92), rgba(9, 13, 20, 0)),
+      linear-gradient(to left, rgba(9, 13, 20, 0.92), rgba(9, 13, 20, 0));
+    background-position: left center, right center;
+    background-repeat: no-repeat;
+    background-size: 16px 100%, 16px 100%;
+    background-attachment: local, local;
+  }
+}
+
 /* ─────────────────────────────── Mobile Compact Bar & Drawer ─────────────────────────────── */
 
 @media (max-width: 960px) {
@@ -2294,12 +2486,16 @@ tr:last-child td {
     overflow-y: auto;
     border-right: none;
     transform: translateX(-108%);
+    visibility: hidden;
+    pointer-events: none;
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%);
     box-shadow: none;
   }
 
   .hud-shell.is-mobile-nav-open .sidebar {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
     box-shadow: 24px 0 64px rgba(0, 0, 0, 0.88);
   }
 

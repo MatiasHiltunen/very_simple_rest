@@ -208,9 +208,14 @@
 
         <footer class="hud-footer">
           <div class="hud-footer-left">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>FLAGFORGE CTF // CONTRACT: <code>vsr.config.ts</code> &rarr; <code>api.eon</code></span>
-            <span class="gpu-badge" id="gpu-backend-badge">GPU // INIT</span>
+            <span class="status-dot" id="live-sync-dot" aria-hidden="true"></span>
+            <span>FLAGFORGE CTF</span>
+            <button type="button" class="hud-toggle-pill" id="btn-live-sync" title="Toggle automatic 15s telemetry polling">
+              LIVE SYNC: ON
+            </button>
+            <button type="button" class="hud-toggle-pill" id="btn-gpu-toggle" title="Pause or resume background GPU visuals">
+              <span id="gpu-backend-badge">GPU // INIT</span>
+            </button>
           </div>
           <div id="hud-footer-admin-links" class="hud-footer-right is-hidden">
             <a href="/docs" target="_blank" rel="noreferrer">SWAGGER /DOCS</a>

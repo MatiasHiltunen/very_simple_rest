@@ -21,6 +21,7 @@ import {
   createTeamMember,
   deleteAnnouncement,
   deleteBuiltinAuthUser,
+  deleteChallenge,
   deleteChallengeFile,
   deleteEventRegistration,
   deleteSolve,
@@ -47,7 +48,9 @@ import {
   resendAccountVerificationEmail,
   resendBuiltinAuthUserVerification,
   updateBuiltinAuthUser,
+  updateChallenge,
   updateChallengeSecret,
+  updateEvent,
   updateTeamInvite,
   uploadChallengeFileUpload,
   verifyEmailAddress,
@@ -62,11 +65,44 @@ import {
   renderSolveVelocityChart,
   renderSquadMetricsChart,
 } from "./charts.js";
+import {
+  MAX_CHALLENGE_FILE_BYTES,
+  apiErrorMessage,
+  computeSha256Hex,
+  escapeHtml,
+  exportCtftimeJson,
+  exportIntegrityJson,
+  exportScoreboardCsv,
+  fileKindBadge,
+  formatBytes,
+  formatDate,
+  formatEventCountdown,
+  isImageFile,
+  isPreviewableTextFile,
+  randomInviteCode,
+  renderInlineCode,
+  renderRichPrompt,
+  slugify,
+} from "./js/utils.js";
+import {
+  closeModal,
+  confirmAction,
+  copyText,
+  isModalOpen,
+  openModal,
+  renderSkeletonCards,
+  showToast,
+  withButtonBusy,
+} from "./js/ui.js";
+import { parseHashRoute, syncHashRoute } from "./js/router.js";
+import { computeIntegrityReport as runIntegrityReport } from "./js/integrity.js";
 
 const STORAGE_TOKEN_KEY = "flagforge_access_token";
 const STORAGE_TEAM_KEY = "flagforge_active_team_id";
 const STORAGE_HANDLE_KEY = "flagforge_player_handle";
 const STORAGE_NAV_COLLAPSED_KEY = "flagforge_sidebar_collapsed";
+const STORAGE_LIVE_SYNC_KEY = "flagforge_live_sync";
+const STORAGE_GPU_PAUSED_KEY = "flagforge_gpu_paused";
 
 const VIEW_LABELS = {
   events: "OVERVIEW",
@@ -82,10 +118,17 @@ const DIFFICULTIES = ["easy", "medium", "hard", "insane"];
 const EVENT_STATUSES = ["draft", "upcoming", "live", "ended"];
 
 let bgEngine = null;
+let gpuBackendLabel = "GPU // INIT";
+let liveSyncTimer = null;
+let countdownTimer = null;
+let activeChallengeModalId = null;
 
 const state = {
   view: "events",
   orgTab: "analytics",
+  liveSync: localStorage.getItem(STORAGE_LIVE_SYNC_KEY) !== "0",
+  gpuPaused: localStorage.getItem(STORAGE_GPU_PAUSED_KEY) === "1",
+  initialized: false,
   token: localStorage.getItem(STORAGE_TOKEN_KEY) || "",
   account: null,
   events: [],
@@ -107,6 +150,7 @@ const state = {
   filters: {
     category: "all",
     difficulty: "all",
+    sort: "points_asc",
     search: "",
     hideSolved: false,
     scoreboardEventId: "all",
@@ -130,19 +174,6 @@ const client = createClient({
   },
 });
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function renderInlineCode(text) {
-  return escapeHtml(text).replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
-}
-
 function isAdmin() {
   return Boolean(state.account?.roles?.includes("admin"));
 }
@@ -155,118 +186,6 @@ function defaultHandle() {
   if (state.playerHandle) return state.playerHandle;
   if (state.account?.email) return state.account.email.split("@")[0].slice(0, 32);
   return "operator";
-}
-
-function slugify(value) {
-  return String(value || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 72);
-}
-
-function randomInviteCode() {
-  const bytes = new Uint8Array(6);
-  crypto.getRandomValues(bytes);
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
-  return `FF-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
-}
-
-const MAX_CHALLENGE_FILE_BYTES = 26_214_400; // 25 MiB
-
-function formatBytes(bytes) {
-  const n = Number(bytes || 0);
-  if (n <= 0) return "EXTERNAL";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function fileKindBadge(fileName, contentType) {
-  const ext = String(fileName || "")
-    .split(".")
-    .pop()
-    ?.toLowerCase();
-  const extMap = {
-    pcap: "PCAP",
-    pcapng: "PCAP",
-    cap: "PCAP",
-    zip: "ZIP",
-    gz: "ARCHIVE",
-    tar: "ARCHIVE",
-    tgz: "ARCHIVE",
-    "7z": "ARCHIVE",
-    elf: "ELF",
-    bin: "BIN",
-    exe: "PE/EXE",
-    so: "LIB",
-    dll: "DLL",
-    py: "PY",
-    c: "C",
-    h: "C/H",
-    cpp: "C++",
-    rs: "RUST",
-    go: "GO",
-    js: "JS",
-    ts: "TS",
-    sh: "SH",
-    asm: "ASM",
-    s: "ASM",
-    json: "JSON",
-    txt: "TXT",
-    md: "MD",
-    log: "LOG",
-    csv: "CSV",
-    sql: "SQL",
-    pdf: "PDF",
-    png: "IMG",
-    jpg: "IMG",
-    jpeg: "IMG",
-    gif: "IMG",
-    webp: "IMG",
-    svg: "SVG",
-  };
-  if (ext && extMap[ext]) return extMap[ext];
-  if (String(contentType || "").startsWith("image/")) return "IMG";
-  if (String(contentType || "").startsWith("text/")) return "TXT";
-  return "FILE";
-}
-
-function isPreviewableTextFile(fileName, contentType, sizeBytes) {
-  if (Number(sizeBytes || 0) > 131_072) return false;
-  const ext = String(fileName || "")
-    .split(".")
-    .pop()
-    ?.toLowerCase();
-  const textExts = new Set([
-    "txt", "py", "c", "h", "cpp", "rs", "go", "js", "ts", "mjs", "json", "yaml", "yml",
-    "toml", "md", "csv", "log", "asm", "s", "sh", "sql", "xml", "ini", "cfg", "conf",
-  ]);
-  if (ext && textExts.has(ext)) return true;
-  return String(contentType || "").startsWith("text/") || String(contentType || "").includes("json");
-}
-
-function isImageFile(fileName, contentType) {
-  const ext = String(fileName || "")
-    .split(".")
-    .pop()
-    ?.toLowerCase();
-  return (
-    String(contentType || "").startsWith("image/") ||
-    ["png", "jpg", "jpeg", "gif", "webp"].includes(ext || "")
-  );
-}
-
-async function computeSha256Hex(file) {
-  try {
-    if (!globalThis.crypto?.subtle) return null;
-    const buf = await file.arrayBuffer();
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", buf);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  } catch {
-    return null;
-  }
 }
 
 async function uploadAndAttachChallengeFiles(challengeId, files, description = null) {
@@ -295,60 +214,6 @@ async function uploadAndAttachChallengeFiles(challengeId, files, description = n
     uploadedCount += 1;
   }
   return uploadedCount;
-}
-
-function formatDate(value) {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return String(value);
-  return parsed.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function apiErrorMessage(error, fallback = "Request failed") {
-  if (error instanceof ApiError) {
-    const body = error.body;
-    if (body && typeof body === "object" && "message" in body && body.message) {
-      return `${body.message} (HTTP ${error.status})`;
-    }
-    return `${error.message} (HTTP ${error.status})`;
-  }
-  return error instanceof Error ? error.message : fallback;
-}
-
-function showToast(message, kind = "info") {
-  const container = document.getElementById("toast-container");
-  const el = document.createElement("div");
-  el.className = `toast is-${kind}`;
-  el.textContent = message;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 4600);
-}
-
-async function copyText(text, label = "Copied to clipboard") {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(label, "success");
-  } catch {
-    showToast(`Copy manually: ${text}`, "info");
-  }
-}
-
-function openModal(title, htmlContent, bindEvents) {
-  document.getElementById("modal-title").textContent = title;
-  const body = document.getElementById("modal-body");
-  body.innerHTML = htmlContent;
-  document.getElementById("modal-backdrop").classList.remove("is-hidden");
-  if (typeof bindEvents === "function") bindEvents(body);
-}
-
-function closeModal() {
-  document.getElementById("modal-backdrop").classList.add("is-hidden");
-  document.getElementById("modal-body").innerHTML = "";
 }
 
 function getMyTeams() {
@@ -505,6 +370,7 @@ async function loadOverview(requests) {
     state.selectedEventId = pickBestDefaultEventId(state.events);
   }
 
+  state.initialized = true;
   bgEngine?.setActivity(Math.min(1, state.solves.length / Math.max(1, publishedCount)));
 }
 
@@ -577,6 +443,78 @@ function refreshAllData() {
   return renderLoadedView();
 }
 
+function syncCurrentHash({ replace = false } = {}) {
+  const eventId =
+    state.view === "challenges"
+      ? state.selectedEventId
+      : state.view === "scoreboard"
+        ? state.filters.scoreboardEventId
+        : null;
+  syncHashRoute(
+    {
+      view: state.view,
+      orgTab: state.view === "organizer" ? state.orgTab : null,
+      eventId,
+      targetId: state.view === "challenges" ? activeChallengeModalId : null,
+    },
+    { replace }
+  );
+}
+
+async function applyHashRoute(route) {
+  if (!route) return;
+  if (route.eventId && route.eventId !== "all" && state.events.some((e) => e.id === route.eventId)) {
+    state.selectedEventId = route.eventId;
+  }
+  if (route.view === "scoreboard" && route.eventId) {
+    state.filters.scoreboardEventId = String(route.eventId);
+  }
+  if (route.view === "organizer" && route.orgTab) {
+    state.orgTab = route.orgTab;
+  }
+  await setView(route.view, { skipHash: true });
+  if (route.view === "challenges" && route.targetId && state.challenges.some((c) => c.id === route.targetId)) {
+    openChallengeModal(route.targetId);
+  }
+}
+
+function applyLiveSyncUi() {
+  const btn = document.getElementById("btn-live-sync");
+  const dot = document.getElementById("live-sync-dot");
+  if (btn) {
+    btn.textContent = state.liveSync ? "LIVE SYNC: ON" : "LIVE SYNC: OFF";
+    btn.classList.toggle("is-off", !state.liveSync);
+  }
+  dot?.classList.toggle("is-paused", !state.liveSync);
+}
+
+function applyGpuToggleUi() {
+  const btn = document.getElementById("btn-gpu-toggle");
+  const badge = document.getElementById("gpu-backend-badge");
+  if (btn) btn.classList.toggle("is-off", state.gpuPaused);
+  if (badge) badge.textContent = state.gpuPaused ? "GPU FX // PAUSED" : gpuBackendLabel;
+}
+
+function startBackgroundTimers() {
+  if (countdownTimer) clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    const now = Date.now();
+    document.querySelectorAll("[data-countdown-event]").forEach((el) => {
+      const evId = Number(el.dataset.countdownEvent);
+      const ev = state.events.find((e) => e.id === evId);
+      if (ev) el.textContent = formatEventCountdown(ev, now);
+    });
+  }, 1000);
+
+  if (liveSyncTimer) clearInterval(liveSyncTimer);
+  liveSyncTimer = setInterval(() => {
+    if (!state.liveSync || document.hidden || isModalOpen()) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    refreshAllData().catch(() => {});
+  }, 15_000);
+}
+
 function isSidebarCollapsed() {
   return document.getElementById("app")?.classList.contains("is-sidebar-collapsed") ?? false;
 }
@@ -620,7 +558,7 @@ function setMobileNavOpen(open) {
   menuBtn?.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
-function setView(viewName) {
+function setView(viewName, { skipHash = false } = {}) {
   if (viewName === "organizer" && !isAdmin()) viewName = "events";
   if (viewName === "account" && !state.account) {
     setMobileNavOpen(false);
@@ -628,16 +566,24 @@ function setView(viewName) {
     return;
   }
   state.view = viewName;
+  if (viewName !== "challenges") activeChallengeModalId = null;
   setMobileNavOpen(false);
   bgEngine?.setScene(viewName);
   const mobileLabel = document.getElementById("mobile-active-view");
   if (mobileLabel) mobileLabel.textContent = `// ${VIEW_LABELS[viewName] || "OVERVIEW"}`;
   document.querySelectorAll(".side-link").forEach((tab) => {
-    tab.classList.toggle("is-active", tab.dataset.view === viewName);
+    const active = tab.dataset.view === viewName;
+    tab.classList.toggle("is-active", active);
+    if (active) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
   });
   document.querySelectorAll(".view-panel").forEach((panel) => {
     panel.classList.toggle("is-hidden", panel.id !== `view-${viewName}`);
   });
+  if (!skipHash) syncCurrentHash();
   return renderLoadedView();
 }
 
@@ -1039,6 +985,9 @@ function renderEventsView() {
                     </div>
                     <p class="text-secondary small" style="margin:0;">${escapeHtml(ev.summary)}</p>
                     <div class="card-meta">
+                      <span class="countdown-pill" data-countdown-event="${ev.id}">${escapeHtml(
+                  formatEventCountdown(ev)
+                )}</span>
                       <span>${escapeHtml(ev.starts_at)} &rarr; ${escapeHtml(ev.ends_at)}</span>
                     </div>
                     <div class="card-meta">
@@ -1083,7 +1032,7 @@ function renderEventsView() {
       <div class="grid-2">
         <div class="hud-panel">
           <div class="micro-label">DIRECTIVES &amp; RULES</div>
-          <div class="prompt-box" style="margin-top:0.5rem;">${renderInlineCode(selectedEvent.description)}</div>
+          <div class="prompt-box" style="margin-top:0.5rem;">${renderRichPrompt(selectedEvent.description)}</div>
         </div>
         <div class="hud-panel">
           <div class="micro-label">LIVE TRANSMISSIONS (${eventAnnouncements.length})</div>
@@ -1211,7 +1160,16 @@ function renderChallengesView() {
     <div class="view-header">
       <div>
         <h1 class="view-title">CHALLENGE MATRIX ${activeEvent ? `// ${escapeHtml(activeEvent.title)}` : ""}</h1>
-        <div class="view-subtitle">ISOLATED &middot; SERVER-VERIFIED &middot; ZERO FLAG LEAKAGE</div>
+        <div class="view-subtitle" style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+          <span>ISOLATED &middot; SERVER-VERIFIED &middot; ZERO FLAG LEAKAGE</span>
+          ${
+            activeEvent
+              ? `<span class="countdown-pill" data-countdown-event="${activeEvent.id}">${escapeHtml(
+                  formatEventCountdown(activeEvent)
+                )}</span>`
+              : ""
+          }
+        </div>
       </div>
       <div class="card-actions" style="margin:0; padding:0;">
         ${
@@ -1254,13 +1212,15 @@ function renderChallengesView() {
 
     <div class="pill-strip" aria-label="Filter by category">
       <button class="filter-pill ${state.filters.category === "all" ? "is-active" : ""}" data-cat-pill="all">
-        ALL (${eventChallenges.length})
+        ALL (${state.account ? `${solvedCount}/${eventChallenges.length}` : eventChallenges.length})
       </button>
       ${CATEGORIES.map((cat) => {
-        const count = eventChallenges.filter((c) => c.category === cat).length;
+        const catItems = eventChallenges.filter((c) => c.category === cat);
+        const catSolved = catItems.filter((c) => isChallengeSolvedByActiveTeam(c.id)).length;
+        const badgeText = state.account && catItems.length > 0 ? `${catSolved}/${catItems.length}` : catItems.length;
         return `<button class="filter-pill ${
           state.filters.category === cat ? "is-active" : ""
-        }" data-cat-pill="${cat}">${cat} (${count})</button>`;
+        }" data-cat-pill="${cat}">${cat} (${badgeText})</button>`;
       }).join("")}
     </div>
 
@@ -1282,12 +1242,18 @@ function renderChallengesView() {
             `<option value="${diff}" ${state.filters.difficulty === diff ? "selected" : ""}>${diff.toUpperCase()}</option>`
         ).join("")}
       </select>
+      <select id="filter-sort" aria-label="Sort challenges">
+        <option value="points_asc" ${state.filters.sort === "points_asc" ? "selected" : ""}>POINTS &uarr;</option>
+        <option value="points_desc" ${state.filters.sort === "points_desc" ? "selected" : ""}>POINTS &darr;</option>
+        <option value="unsolved_first" ${state.filters.sort === "unsolved_first" ? "selected" : ""}>UNSOLVED FIRST</option>
+        <option value="solves_desc" ${state.filters.sort === "solves_desc" ? "selected" : ""}>MOST SOLVED</option>
+      </select>
       <input
         id="filter-search"
         type="search"
-        placeholder="SEARCH TARGETS, PAYLOADS, AUTHORS..."
+        placeholder="SEARCH TARGETS (PRESS / )..."
         value="${escapeHtml(state.filters.search)}"
-        style="min-width: 230px; flex: 1;"
+        style="min-width: 210px; flex: 1;"
       />
       <label class="checkbox-pill">
         <input id="filter-hide-solved" type="checkbox" ${state.filters.hideSolved ? "checked" : ""} />
@@ -1357,19 +1323,39 @@ function renderChallengesView() {
     searchText: `${challenge.title} ${challenge.category} ${challenge.prompt} ${challenge.author_handle}`.toLowerCase(),
   }));
   function filterCards() {
-    const { category, difficulty, search, hideSolved } = state.filters;
+    const { category, difficulty, search, hideSolved, sort } = state.filters;
     const query = search.toLowerCase();
-    let visible = 0;
-    for (const { challenge, element, searchText } of cards) {
+    const sorted = [...cards].sort((a, b) => {
+      switch (sort) {
+        case "points_desc":
+          return Number(b.challenge.points || 0) - Number(a.challenge.points || 0);
+        case "unsolved_first": {
+          const sa = isSolved(a.challenge) ? 1 : 0;
+          const sb = isSolved(b.challenge) ? 1 : 0;
+          if (sa !== sb) return sa - sb;
+          return Number(a.challenge.points || 0) - Number(b.challenge.points || 0);
+        }
+        case "solves_desc":
+          return Number(b.challenge.solve_count || 0) - Number(a.challenge.solve_count || 0);
+        default:
+          return Number(a.challenge.points || 0) - Number(b.challenge.points || 0);
+      }
+    });
+    const visibleIds = [];
+    const frag = document.createDocumentFragment();
+    for (const { challenge, element, searchText } of sorted) {
       const matches = (category === "all" || challenge.category === category)
         && (difficulty === "all" || challenge.difficulty === difficulty)
         && (!hideSolved || !isSolved(challenge))
         && searchText.includes(query);
       element.classList.toggle("is-hidden", !matches);
-      if (matches) visible++;
+      if (matches) visibleIds.push(challenge.id);
+      frag.appendChild(element);
     }
-    results.classList.toggle("is-hidden", visible === 0);
-    empty.classList.toggle("is-hidden", visible > 0);
+    results.appendChild(frag);
+    state.lastVisibleChallengeIds = visibleIds;
+    results.classList.toggle("is-hidden", visibleIds.length === 0);
+    empty.classList.toggle("is-hidden", visibleIds.length > 0);
   }
   filterCards();
 
@@ -1389,10 +1375,15 @@ function renderChallengesView() {
 
   container.querySelector("#filter-event")?.addEventListener("change", (e) => {
     state.selectedEventId = Number(e.target.value);
+    syncCurrentHash({ replace: true });
     renderChallengesView();
   });
   container.querySelector("#filter-difficulty")?.addEventListener("change", (e) => {
     state.filters.difficulty = e.target.value;
+    filterCards();
+  });
+  container.querySelector("#filter-sort")?.addEventListener("change", (e) => {
+    state.filters.sort = e.target.value;
     filterCards();
   });
   container.querySelector("#filter-search")?.addEventListener("input", (e) => {
@@ -1442,9 +1433,40 @@ async function openChallengeModal(challengeId) {
     isEventLive &&
     detail.status === "published";
 
+  const navIds =
+    state.lastVisibleChallengeIds?.includes(detail.id)
+      ? state.lastVisibleChallengeIds
+      : state.challenges
+          .filter((c) => c.event_id === detail.event_id && (isAdmin() || c.status === "published"))
+          .map((c) => c.id);
+  const navIdx = navIds.indexOf(detail.id);
+  const prevId = navIdx > 0 ? navIds[navIdx - 1] : null;
+  const nextId = navIdx >= 0 && navIdx < navIds.length - 1 ? navIds[navIdx + 1] : null;
+
+  activeChallengeModalId = detail.id;
+  if (state.view === "challenges") syncCurrentHash({ replace: true });
+
   openModal(
     `TARGET // ${detail.title} (${detail.points} PTS)`,
     `
+      ${
+        navIds.length > 1
+          ? `<div class="modal-nav-bar">
+              <button type="button" class="btn btn-sm" id="btn-modal-prev-ch" ${prevId ? "" : "disabled"}>&larr; Prev Target</button>
+              <span class="mono small text-muted">TARGET ${navIdx + 1} / ${navIds.length} &middot; &larr;/&rarr; KEYS</span>
+              <button type="button" class="btn btn-sm" id="btn-modal-next-ch" ${nextId ? "" : "disabled"}>Next Target &rarr;</button>
+            </div>`
+          : ""
+      }
+
+      ${
+        solved
+          ? `<div class="capture-banner">&#10003; TARGET CAPTURED${
+              activeTeam ? ` BY SQUAD [${escapeHtml(activeTeam.tag)}]` : ""
+            } &middot; +${detail.points} PTS VERIFIED</div>`
+          : ""
+      }
+
       <div class="card-meta">
         <span class="badge badge-category">${escapeHtml(detail.category)}</span>
         <span class="badge badge-${escapeHtml(detail.difficulty)}">${escapeHtml(
@@ -1457,7 +1479,7 @@ async function openChallengeModal(challengeId) {
         <span>${detail.solve_count ?? 0} SOLVES</span>
       </div>
 
-      <div class="prompt-box">${renderInlineCode(detail.prompt)}</div>
+      <div class="prompt-box">${renderRichPrompt(detail.prompt)}</div>
 
       ${
         detail.connection_info
@@ -1684,6 +1706,12 @@ async function openChallengeModal(challengeId) {
       }
     `,
     (body) => {
+      body.querySelector("#btn-modal-prev-ch")?.addEventListener("click", () => {
+        if (prevId) openChallengeModal(prevId);
+      });
+      body.querySelector("#btn-modal-next-ch")?.addEventListener("click", () => {
+        if (nextId) openChallengeModal(nextId);
+      });
       body.querySelector("#btn-copy-conn")?.addEventListener("click", () => {
         copyText(detail.connection_info, "Command copied to clipboard.");
       });
@@ -1741,40 +1769,49 @@ async function openChallengeModal(challengeId) {
       });
       body.querySelector("#flag-submit-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const submitBtn = e.target.querySelector('button[type="submit"]');
         const submittedFlag = body.querySelector("#flag-input").value.trim();
         const solverHandle = body.querySelector("#solver-handle-input").value.trim();
         state.playerHandle = solverHandle;
         localStorage.setItem(STORAGE_HANDLE_KEY, solverHandle);
-        try {
-          await createSolve(client, {
-            body: {
-              event_id: detail.event_id,
-              challenge_id: detail.id,
-              team_id: activeTeam.id,
-              user_id: currentUserId(),
-              solver_handle: solverHandle,
-              awarded_points: detail.points,
-              submitted_flag: submittedFlag,
-            },
-          });
-          bgEngine?.pulse(1.0);
-          showToast(`[+] Flag accepted! +${detail.points} PTS awarded to [${activeTeam.tag}]`, "success");
-          closeModal();
-          await refreshAllData();
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 403) {
-            showToast("[!] Flag rejected by server policy verification.", "error");
-          } else if (
-            error instanceof ApiError &&
-            (error.status === 409 ||
-              String(error.message || "").toLowerCase().includes("unique constraint"))
-          ) {
-            showToast("Squad has already captured this target.", "info");
-          } else {
-            showToast(apiErrorMessage(error, "Flag submission failed"), "error");
+        await withButtonBusy(submitBtn, "Verifying...", async () => {
+          try {
+            await createSolve(client, {
+              body: {
+                event_id: detail.event_id,
+                challenge_id: detail.id,
+                team_id: activeTeam.id,
+                user_id: currentUserId(),
+                solver_handle: solverHandle,
+                awarded_points: detail.points,
+                submitted_flag: submittedFlag,
+              },
+            });
+            bgEngine?.pulse(1.0);
+            showToast(`[+] Flag accepted! +${detail.points} PTS awarded to [${activeTeam.tag}]`, "success");
+            await refreshAllData();
+            await openChallengeModal(detail.id);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 403) {
+              showToast("[!] Flag rejected by server policy verification.", "error");
+            } else if (
+              error instanceof ApiError &&
+              (error.status === 409 ||
+                String(error.message || "").toLowerCase().includes("unique constraint"))
+            ) {
+              showToast("Squad has already captured this target.", "info");
+            } else {
+              showToast(apiErrorMessage(error, "Flag submission failed"), "error");
+            }
           }
-        }
+        });
       });
+    },
+    {
+      onClose: () => {
+        activeChallengeModalId = null;
+        if (state.view === "challenges") syncCurrentHash({ replace: true });
+      },
     }
   );
 }
@@ -1873,6 +1910,8 @@ function renderScoreboardView() {
             )
             .join("")}
         </select>
+        <button class="btn btn-sm" id="btn-export-ctftime" ${standings.length === 0 ? "disabled" : ""}>CTFtime JSON</button>
+        <button class="btn btn-sm" id="btn-export-csv" ${standings.length === 0 ? "disabled" : ""}>Export CSV</button>
         <button class="btn btn-sm" id="btn-refresh-scoreboard">Refresh</button>
       </div>
     </div>
@@ -1991,7 +2030,7 @@ function renderScoreboardView() {
                     const rank = idx + 1;
                     const rankStr = String(rank).padStart(2, "0");
                     return `
-                      <tr>
+                      <tr class="is-clickable" data-open-dossier="${entry.team.id}" title="Click to inspect squad dossier">
                         <td class="rank-cell"><span class="badge ${
                           rank <= 3 ? "badge-upcoming" : "badge-muted"
                         }">#${rankStr}</span></td>
@@ -2057,11 +2096,31 @@ function renderScoreboardView() {
     }
   `;
 
+  const scopeLabel =
+    filterEventId === null
+      ? "global"
+      : state.events.find((e) => e.id === filterEventId)?.slug || `event-${filterEventId}`;
+
   container.querySelector("#scoreboard-event-select")?.addEventListener("change", (e) => {
     state.filters.scoreboardEventId = e.target.value;
+    syncCurrentHash({ replace: true });
     renderScoreboardView();
   });
+  container.querySelector("#btn-export-ctftime")?.addEventListener("click", () => {
+    exportCtftimeJson(standings, scopeLabel);
+    showToast("CTFtime standings JSON exported.", "success");
+  });
+  container.querySelector("#btn-export-csv")?.addEventListener("click", () => {
+    exportScoreboardCsv(standings, scopeLabel);
+    showToast("Scoreboard CSV exported.", "success");
+  });
   container.querySelector("#btn-refresh-scoreboard")?.addEventListener("click", () => refreshAllData());
+  container.querySelectorAll("[data-open-dossier]").forEach((row) => {
+    row.addEventListener("click", () => openSquadDossierModal(Number(row.dataset.openDossier)));
+  });
+  container.querySelectorAll("[data-drill-challenge]").forEach((row) => {
+    row.addEventListener("click", () => openChallengeModal(Number(row.dataset.drillChallenge)));
+  });
 }
 
 /* ─────────────────────────────── Network / Teams View ─────────────────────────────── */
@@ -2492,7 +2551,12 @@ function renderTeamsView() {
   container.querySelectorAll("[data-delete-team]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const teamId = Number(btn.dataset.deleteTeam);
-      if (!confirm("Disband this squad and remove its registrations/solves?")) return;
+      const ok = await confirmAction({
+        title: "DISBAND SQUAD",
+        message: "Disband this squad and permanently remove its event registrations and solves?",
+        confirmLabel: "Disband Squad",
+      });
+      if (!ok) return;
       try {
         await deleteTeam(client, { path: { id: teamId } });
         if (state.activeTeamId === teamId) {
@@ -2746,187 +2810,14 @@ function renderAccountView() {
 /* ──────────────────────── Anti-Cheat & Integrity Engine ─────────────────────── */
 
 function computeIntegrityReport(scopedSolves, scopedRegs) {
-  const alerts = [];
-  const userById = new Map(state.adminUsers.map((u) => [u.id, u]));
-  const teamById = new Map(state.teams.map((t) => [t.id, t]));
-  const chById = new Map(state.challenges.map((c) => [c.id, c]));
-
-  const parseMs = (val) => {
-    const ms = Date.parse(val || "");
-    return Number.isNaN(ms) ? null : ms;
-  };
-
-  // 1. CRITICAL: Multi-squad collusion (same user on multiple squads in same event or >1 squad overall)
-  const squadsByUser = new Map();
-  for (const m of state.teamMembers) {
-    if (!squadsByUser.has(m.user_id)) squadsByUser.set(m.user_id, new Set());
-    squadsByUser.get(m.user_id).add(m.team_id);
-  }
-  const regsByTeam = new Map();
-  for (const r of scopedRegs) {
-    if (!regsByTeam.has(r.team_id)) regsByTeam.set(r.team_id, new Set());
-    regsByTeam.get(r.team_id).add(r.event_id);
-  }
-  for (const [uid, teamSet] of squadsByUser.entries()) {
-    if (teamSet.size < 2) continue;
-    const teamIds = Array.from(teamSet);
-    const sharedEvents = new Set();
-    for (let i = 0; i < teamIds.length; i += 1) {
-      for (let j = i + 1; j < teamIds.length; j += 1) {
-        const evA = regsByTeam.get(teamIds[i]) || new Set();
-        const evB = regsByTeam.get(teamIds[j]) || new Set();
-        for (const evId of evA) {
-          if (evB.has(evId)) sharedEvents.add(evId);
-        }
-      }
-    }
-    const u = userById.get(uid);
-    const tags = teamIds.map((id) => `[${teamById.get(id)?.tag || id}]`).join(", ");
-    alerts.push({
-      severity: sharedEvents.size > 0 ? "critical" : "medium",
-      signal: sharedEvents.size > 0 ? "SAME-EVENT MULTI-SQUAD COLLUSION" : "MULTI-SQUAD MEMBERSHIP",
-      subject: u ? u.email : `User #${uid}`,
-      evidence:
-        sharedEvents.size > 0
-          ? `Member of ${teamIds.length} squads (${tags}) competing in the same event`
-          : `Active across ${teamIds.length} squads (${tags})`,
-      time: null,
-      userId: uid,
-    });
-  }
-
-  // Chronological solve scan
-  const orderedSolves = [...scopedSolves]
-    .map((s) => ({ ...s, _ms: parseMs(s.created_at) }))
-    .sort((a, b) => (a._ms ?? 0) - (b._ms ?? 0) || (a.id ?? 0) - (b.id ?? 0));
-
-  // 2. CRITICAL: Rapid-fire burst solves (< 25s consecutive solves by same squad)
-  const lastSolveByTeam = new Map();
-  for (const s of orderedSolves) {
-    const prev = lastSolveByTeam.get(s.team_id);
-    if (prev && s._ms && prev._ms) {
-      const deltaSec = Math.round((s._ms - prev._ms) / 1000);
-      if (deltaSec <= 25) {
-        const team = teamById.get(s.team_id);
-        const ch = chById.get(s.challenge_id);
-        const prevCh = chById.get(prev.challenge_id);
-        alerts.push({
-          severity: "critical",
-          signal: "RAPID-FIRE BURST CAPTURE",
-          subject: team ? `[${team.tag}] ${team.name}` : `Squad #${s.team_id}`,
-          evidence: `Solved "${ch?.title || `#${s.challenge_id}`}" ${deltaSec}s after "${
-            prevCh?.title || `#${prev.challenge_id}`
-          }" (op: ${s.solver_handle})`,
-          time: s.created_at,
-          solveId: s.id,
-          teamId: s.team_id,
-        });
-      }
-    }
-    lastSolveByTeam.set(s.team_id, s);
-  }
-
-  // 3. HIGH: Cross-squad synchronized capture (< 60s on medium/hard/insane target)
-  const solvesByCh = new Map();
-  for (const s of orderedSolves) {
-    if (!solvesByCh.has(s.challenge_id)) solvesByCh.set(s.challenge_id, []);
-    solvesByCh.get(s.challenge_id).push(s);
-  }
-  for (const [chId, list] of solvesByCh.entries()) {
-    const ch = chById.get(chId);
-    if (!ch || ch.difficulty === "easy") continue;
-    for (let i = 1; i < list.length; i += 1) {
-      const a = list[i - 1];
-      const b = list[i];
-      if (a.team_id === b.team_id || !a._ms || !b._ms) continue;
-      const deltaSec = Math.round((b._ms - a._ms) / 1000);
-      if (deltaSec <= 60) {
-        const tA = teamById.get(a.team_id);
-        const tB = teamById.get(b.team_id);
-        alerts.push({
-          severity: "high",
-          signal: "CORRELATED CROSS-SQUAD CAPTURE",
-          subject: `${tA ? `[${tA.tag}]` : `#${a.team_id}`} ↔ ${tB ? `[${tB.tag}]` : `#${b.team_id}`}`,
-          evidence: `Both captured ${ch.difficulty.toUpperCase()} target "${ch.title}" within ${deltaSec}s (possible flag sharing)`,
-          time: b.created_at,
-          solveId: b.id,
-        });
-      }
-    }
-  }
-
-  // 4. HIGH: Unverified account submitting high-point (>= 250 PTS) flag
-  for (const s of orderedSolves) {
-    const u = userById.get(s.user_id);
-    if (u && !u.email_verified && Number(s.awarded_points || 0) >= 250) {
-      const ch = chById.get(s.challenge_id);
-      alerts.push({
-        severity: "high",
-        signal: "UNVERIFIED HIGH-VALUE CAPTURE",
-        subject: u.email,
-        evidence: `Unverified operator captured "${ch?.title || `#${s.challenge_id}`}" (+${s.awarded_points} PTS)`,
-        time: s.created_at,
-        solveId: s.id,
-        userId: u.id,
-      });
-    }
-  }
-
-  // 5. MEDIUM: Operator handle spoofing drift (multiple handles for same user_id)
-  const handlesByUser = new Map();
-  for (const s of orderedSolves) {
-    if (!handlesByUser.has(s.user_id)) handlesByUser.set(s.user_id, new Set());
-    handlesByUser.get(s.user_id).add(s.solver_handle);
-  }
-  for (const [uid, handleSet] of handlesByUser.entries()) {
-    if (handleSet.size > 1) {
-      const u = userById.get(uid);
-      alerts.push({
-        severity: "medium",
-        signal: "OPERATOR CALLSIGN DRIFT",
-        subject: u ? u.email : `User #${uid}`,
-        evidence: `Submitted captures under ${handleSet.size} different callsigns: ${Array.from(handleSet).join(", ")}`,
-        time: null,
-        userId: uid,
-      });
-    }
-  }
-
-  // 6. MEDIUM: Instant solve (< 45s) immediately after event registration
-  const regTimeByKey = new Map();
-  for (const r of scopedRegs) {
-    regTimeByKey.set(`${r.event_id}:${r.team_id}`, parseMs(r.created_at));
-  }
-  for (const s of orderedSolves) {
-    const regMs = regTimeByKey.get(`${s.event_id}:${s.team_id}`);
-    if (regMs && s._ms) {
-      const deltaSec = Math.round((s._ms - regMs) / 1000);
-      if (deltaSec >= 0 && deltaSec <= 45) {
-        const team = teamById.get(s.team_id);
-        const ch = chById.get(s.challenge_id);
-        alerts.push({
-          severity: "medium",
-          signal: "IMMEDIATE POST-REGISTRATION CAPTURE",
-          subject: team ? `[${team.tag}] ${team.name}` : `Squad #${s.team_id}`,
-          evidence: `Captured "${ch?.title || `#${s.challenge_id}`}" ${deltaSec}s after event registration`,
-          time: s.created_at,
-          solveId: s.id,
-          teamId: s.team_id,
-        });
-      }
-    }
-  }
-
-  const sevRank = { critical: 0, high: 1, medium: 2 };
-  alerts.sort((a, b) => (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9));
-
-  const criticalCount = alerts.filter((a) => a.severity === "critical").length;
-  const highCount = alerts.filter((a) => a.severity === "high").length;
-  const mediumCount = alerts.filter((a) => a.severity === "medium").length;
-  const penalty = criticalCount * 22 + highCount * 10 + mediumCount * 4;
-  const integrityScore = Math.max(0, Math.min(100, 100 - penalty));
-
-  return { alerts, criticalCount, highCount, mediumCount, integrityScore };
+  return runIntegrityReport({
+    scopedSolves,
+    scopedRegs,
+    adminUsers: state.adminUsers,
+    teams: state.teams,
+    teamMembers: state.teamMembers,
+    challenges: state.challenges,
+  });
 }
 
 /* ──────────────────────────── Lab Studio / Organizer View ──────────────────────────── */
@@ -2981,7 +2872,10 @@ function renderOrganizerView() {
               .join("")}
           </select>
         </div>
-        <button class="btn btn-sm" id="btn-admin-refresh-analytics">Re-Scan Telemetry</button>
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btn-export-integrity">Export Audit JSON</button>
+          <button class="btn btn-sm" id="btn-admin-refresh-analytics">Re-Scan Telemetry</button>
+        </div>
       </div>
 
       <div class="kpi-grid-4">
@@ -3071,7 +2965,8 @@ function renderOrganizerView() {
                                }
                                ${
                                  a.teamId
-                                   ? `<button class="btn btn-sm btn-danger" data-admin-disband-team="${a.teamId}">Disband Squad</button>`
+                                   ? `<button class="btn btn-sm" data-open-dossier="${a.teamId}">Dossier</button>
+                                      <button class="btn btn-sm btn-danger" data-admin-disband-team="${a.teamId}">Disband Squad</button>`
                                    : ""
                                }
                              </div>
@@ -3333,6 +3228,7 @@ function renderOrganizerView() {
                        </div>
 
                        <div class="card-actions">
+                         <button class="btn btn-sm" data-open-dossier="${team.id}">Squad Dossier</button>
                          <button class="btn btn-sm btn-danger" data-admin-disband-team="${team.id}">Disband Squad</button>
                        </div>
                      </article>
@@ -3506,7 +3402,8 @@ function renderOrganizerView() {
                                 <span>${ev.total_solves ?? 0} SOLVES</span>
                               </div>
                             </div>
-                            <div style="display:flex; gap:0.35rem;">
+                            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                              <button class="btn btn-sm" data-ev-edit="${ev.id}">Edit</button>
                               ${
                                 ev.status !== "live"
                                   ? `<button class="btn btn-sm btn-success" data-ev-live="${ev.id}">Go Live</button>`
@@ -3737,11 +3634,15 @@ function renderOrganizerView() {
                                   ? `<button class="btn btn-sm btn-success" data-ch-publish="${ch.id}">Publish</button>`
                                   : `<button class="btn btn-sm" data-ch-archive="${ch.id}">Archive</button>`
                               }
+                              <button class="btn btn-sm" data-ch-edit="${ch.id}">Edit</button>
                               <button class="btn btn-sm" data-ch-manage-files="${ch.id}">Files (${fileCount})</button>
                               <button class="btn btn-sm" data-ch-add-hint="${ch.id}">+ Hint</button>
                               <button class="btn btn-sm" data-ch-edit-flag="${ch.id}" data-secret-id="${
                         secret?.id ?? ""
                       }">Flag</button>
+                              <button class="btn btn-sm btn-danger" data-ch-delete="${ch.id}" data-ch-title="${escapeHtml(
+                        ch.title
+                      )}">Del</button>
                             </div>
                           </td>
                         </tr>
@@ -3889,6 +3790,7 @@ function renderOrganizerView() {
   container.querySelectorAll("[data-org-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.orgTab = btn.dataset.orgTab;
+      syncCurrentHash({ replace: true });
       renderOrganizerView();
     });
   });
@@ -3900,6 +3802,20 @@ function renderOrganizerView() {
   container.querySelector("#btn-admin-refresh-analytics")?.addEventListener("click", () => {
     bgEngine?.pulse(0.75);
     refreshAllData();
+  });
+  container.querySelector("#btn-export-integrity")?.addEventListener("click", () => {
+    const scopeName =
+      adminEventId === null
+        ? "global"
+        : state.events.find((e) => e.id === adminEventId)?.slug || `event-${adminEventId}`;
+    exportIntegrityJson(integrity, scopeName);
+    showToast("Integrity audit report exported.", "success");
+  });
+  container.querySelectorAll("[data-open-dossier]").forEach((btn) => {
+    btn.addEventListener("click", () => openSquadDossierModal(Number(btn.dataset.openDossier)));
+  });
+  container.querySelectorAll("[data-drill-challenge]").forEach((row) => {
+    row.addEventListener("click", () => openEditChallengeModal(Number(row.dataset.drillChallenge)));
   });
 
   // Anti-cheat quick jump to user
@@ -3994,7 +3910,12 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       const id = Number(btn.dataset.adminDeleteUser);
       const email = btn.dataset.userEmail || `#${id}`;
-      if (!confirm(`Permanently delete operator "${email}"?`)) return;
+      const ok = await confirmAction({
+        title: "DELETE OPERATOR ACCOUNT",
+        message: `Permanently delete operator "${email}"? This action cannot be undone.`,
+        confirmLabel: "Delete Operator",
+      });
+      if (!ok) return;
       try {
         await deleteBuiltinAuthUser(client, { path: { id } });
         showToast(`Operator "${email}" deleted.`, "info");
@@ -4043,7 +3964,12 @@ function renderOrganizerView() {
   container.querySelectorAll("[data-admin-kick-member]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const memberId = Number(btn.dataset.adminKickMember);
-      if (!confirm("Remove this operator from the squad?")) return;
+      const ok = await confirmAction({
+        title: "REMOVE ROSTER OPERATOR",
+        message: "Remove this operator from the squad roster?",
+        confirmLabel: "Remove Operator",
+      });
+      if (!ok) return;
       try {
         await deleteTeamMember(client, { path: { id: memberId } });
         showToast("Operator removed from squad.", "info");
@@ -4057,7 +3983,12 @@ function renderOrganizerView() {
   container.querySelectorAll("[data-admin-del-reg]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const regId = Number(btn.dataset.adminDelReg);
-      if (!confirm("Remove this squad's event registration?")) return;
+      const ok = await confirmAction({
+        title: "REMOVE EVENT REGISTRATION",
+        message: "Remove this squad's registration from the operation?",
+        confirmLabel: "Remove Registration",
+      });
+      if (!ok) return;
       try {
         await deleteEventRegistration(client, { path: { id: regId } });
         showToast("Event registration removed.", "info");
@@ -4071,7 +4002,12 @@ function renderOrganizerView() {
   container.querySelectorAll("[data-admin-disband-team]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const teamId = Number(btn.dataset.adminDisbandTeam);
-      if (!confirm("Disband this squad and remove its registrations/solves?")) return;
+      const ok = await confirmAction({
+        title: "DISBAND SQUAD",
+        message: "Disband this squad and permanently remove its registrations and solves?",
+        confirmLabel: "Disband Squad",
+      });
+      if (!ok) return;
       try {
         await deleteTeam(client, { path: { id: teamId } });
         showToast("Squad disbanded by admin.", "info");
@@ -4264,6 +4200,10 @@ function renderOrganizerView() {
     }
   });
 
+  container.querySelectorAll("[data-ev-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => openEditEventModal(Number(btn.dataset.evEdit)));
+  });
+
   container.querySelectorAll("[data-ev-live]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -4312,6 +4252,10 @@ function renderOrganizerView() {
     });
   });
 
+  container.querySelectorAll("[data-ch-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => openEditChallengeModal(Number(btn.dataset.chEdit)));
+  });
+
   container.querySelectorAll("[data-ch-manage-files]").forEach((btn) => {
     btn.addEventListener("click", () => openManageFilesModal(Number(btn.dataset.chManageFiles)));
   });
@@ -4324,6 +4268,26 @@ function renderOrganizerView() {
     btn.addEventListener("click", () =>
       openEditFlagModal(Number(btn.dataset.chEditFlag), Number(btn.dataset.secretId) || null)
     );
+  });
+
+  container.querySelectorAll("[data-ch-delete]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number(btn.dataset.chDelete);
+      const title = btn.dataset.chTitle || `#${id}`;
+      const ok = await confirmAction({
+        title: "DELETE TARGET",
+        message: `Permanently delete target "${title}" along with its secrets, hints, files, and solves?`,
+        confirmLabel: "Delete Target",
+      });
+      if (!ok) return;
+      try {
+        await deleteChallenge(client, { path: { id } });
+        showToast(`Target "${title}" deleted.`, "info");
+        await refreshAllData();
+      } catch (error) {
+        showToast(apiErrorMessage(error, "Could not delete target"), "error");
+      }
+    });
   });
 
   container.querySelectorAll("[data-del-ann]").forEach((btn) => {
@@ -4341,7 +4305,12 @@ function renderOrganizerView() {
   container.querySelectorAll("[data-revoke-solve]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const solveId = Number(btn.dataset.revokeSolve);
-      if (!confirm("Revoke this solve? Atomic counters will decrement automatically.")) return;
+      const ok = await confirmAction({
+        title: "REVOKE VERIFIED CAPTURE",
+        message: "Revoke this solve? Atomic team and challenge counters will decrement automatically.",
+        confirmLabel: "Revoke Solve",
+      });
+      if (!ok) return;
       try {
         await deleteSolve(client, { path: { id: solveId } });
         showToast("Solve revoked and counters decremented.", "info");
@@ -4351,6 +4320,492 @@ function renderOrganizerView() {
       }
     });
   });
+}
+
+function openSquadDossierModal(teamId) {
+  const team = state.teams.find((t) => t.id === teamId);
+  if (!team) {
+    showToast("Squad record not found.", "error");
+    return;
+  }
+
+  const members = state.teamMembers.filter((m) => m.team_id === teamId);
+  const regs = state.registrations.filter((r) => r.team_id === teamId);
+  const solves = state.solves
+    .filter((s) => s.team_id === teamId)
+    .sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
+
+  const firstBloodChallengeIds = new Set();
+  const earliestByChallenge = new Map();
+  for (const s of state.solves) {
+    const existing = earliestByChallenge.get(s.challenge_id);
+    if (!existing || (s.id ?? 0) < (existing.id ?? 0)) {
+      earliestByChallenge.set(s.challenge_id, s);
+    }
+  }
+  for (const [chId, firstSolve] of earliestByChallenge.entries()) {
+    if (firstSolve.team_id === teamId) firstBloodChallengeIds.add(chId);
+  }
+
+  const totalPoints = solves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
+  const domainTotals = new Map();
+  for (const s of solves) {
+    const ch = state.challenges.find((c) => c.id === s.challenge_id);
+    const cat = ch?.category || "misc";
+    domainTotals.set(cat, (domainTotals.get(cat) || 0) + Number(s.awarded_points || 0));
+  }
+
+  const report = computeIntegrityReport(state.solves, state.registrations);
+  const memberUserIds = new Set(members.map((m) => m.user_id));
+  const squadAlerts = report.alerts.filter(
+    (a) =>
+      a.teamId === teamId ||
+      (a.userId && memberUserIds.has(a.userId)) ||
+      (a.subject && a.subject.includes(`[${team.tag}]`)) ||
+      (a.evidence && a.evidence.includes(`[${team.tag}]`))
+  );
+
+  const userById = new Map(state.adminUsers.map((u) => [u.id, u]));
+
+  openModal(
+    `SQUAD DOSSIER // [${team.tag}] ${team.name}`,
+    `
+      <div class="card-meta" style="margin-bottom:0.85rem;">
+        <span class="badge badge-live">${escapeHtml(team.tag)}</span>
+        ${team.country ? `<span class="badge badge-category">${escapeHtml(team.country)}</span>` : ""}
+        <span>CAPTAIN UID #${team.captain_user_id}</span>
+        <span>&middot;</span>
+        <span>${members.length} OPERATOR${members.length === 1 ? "" : "S"}</span>
+      </div>
+
+      ${team.bio ? `<div class="small text-secondary" style="margin-bottom:0.85rem;">${escapeHtml(team.bio)}</div>` : ""}
+
+      <div class="grid-3" style="margin-bottom:1rem;">
+        <div class="stat-card">
+          <div class="stat-label">TOTAL SCORE</div>
+          <div class="stat-value" style="font-size:1.35rem;">${totalPoints}</div>
+          <div class="stat-sub">VERIFIED PTS</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">CAPTURES</div>
+          <div class="stat-value" style="font-size:1.35rem;">${solves.length}</div>
+          <div class="stat-sub">${firstBloodChallengeIds.size} FIRST BLOOD${firstBloodChallengeIds.size === 1 ? "" : "S"}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">OPERATIONS</div>
+          <div class="stat-value" style="font-size:1.35rem;">${regs.length}</div>
+          <div class="stat-sub">${squadAlerts.length} INTEGRITY FLAG${squadAlerts.length === 1 ? "" : "S"}</div>
+        </div>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:1rem;">
+        <div class="micro-label">ROSTER (${members.length})</div>
+        <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+          ${
+            members.length === 0
+              ? `<span class="small text-muted mono">No roster records.</span>`
+              : members
+                  .map((m) => {
+                    const u = userById.get(m.user_id);
+                    const emailSuffix = isAdmin() && u?.email ? ` · ${escapeHtml(u.email)}` : "";
+                    return `<span class="member-chip">
+                      <strong>${escapeHtml(m.handle || `Operator #${m.user_id}`)}</strong>
+                      <span class="text-muted">(${escapeHtml(m.role)} · #${m.user_id}${emailSuffix})</span>
+                    </span>`;
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+
+      ${
+        domainTotals.size > 0
+          ? `<div class="form-grid" style="margin-bottom:1rem;">
+              <div class="micro-label">DOMAIN BREAKDOWN</div>
+              <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                ${[...domainTotals.entries()]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(
+                    ([cat, pts]) =>
+                      `<span class="badge badge-category">${escapeHtml(cat.toUpperCase())}: ${pts} PTS</span>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        regs.length > 0
+          ? `<div class="form-grid" style="margin-bottom:1rem;">
+              <div class="micro-label">REGISTERED OPERATIONS</div>
+              <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                ${regs
+                  .map((r) => {
+                    const ev = state.events.find((e) => e.id === r.event_id);
+                    return `<span class="badge badge-${escapeHtml(ev?.status || "draft")}">${escapeHtml(
+                      ev?.title || `Event #${r.event_id}`
+                    )}</span>`;
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        squadAlerts.length > 0
+          ? `<div class="form-grid" style="margin-bottom:1rem;">
+              <div class="micro-label" style="color:var(--danger);">INTEGRITY SIGNALS (${squadAlerts.length})</div>
+              <div class="file-list">
+                ${squadAlerts
+                  .map(
+                    (a) => `
+                      <div class="file-item" style="border-color:rgba(248,113,113,0.35);">
+                        <div class="file-item-top">
+                          <span class="badge badge-${
+                            a.severity === "critical" || a.severity === "high" ? "hard" : "medium"
+                          }">${escapeHtml(String(a.severity || "").toUpperCase())} · ${escapeHtml(a.signal)}</span>
+                          <span class="mono small text-muted">${escapeHtml(a.time ? formatDate(a.time) : "")}</span>
+                        </div>
+                        <div class="small text-secondary">${escapeHtml(a.evidence)}</div>
+                      </div>
+                    `
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      <div class="form-grid">
+        <div class="micro-label">CAPTURE TIMELINE (${solves.length})</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Target</th>
+                <th>Domain</th>
+                <th>Operator</th>
+                <th>Points</th>
+                <th>Captured</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                solves.length === 0
+                  ? `<tr><td colspan="5" class="text-muted">No verified captures yet.</td></tr>`
+                  : solves
+                      .map((s) => {
+                        const ch = state.challenges.find((c) => c.id === s.challenge_id);
+                        const isFb = firstBloodChallengeIds.has(s.challenge_id);
+                        return `
+                          <tr class="is-clickable" data-dossier-open-ch="${s.challenge_id}">
+                            <td>
+                              <strong>${escapeHtml(ch?.title || `Target #${s.challenge_id}`)}</strong>
+                              ${isFb ? ` <span class="badge badge-solved">1ST BLOOD</span>` : ""}
+                            </td>
+                            <td><span class="badge badge-category">${escapeHtml(ch?.category || "misc")}</span></td>
+                            <td class="mono small">${escapeHtml(s.solver_handle || `UID #${s.user_id}`)}</td>
+                            <td class="mono" style="color:var(--amber-bright);">+${Number(s.awarded_points || 0)}</td>
+                            <td class="mono small text-muted">${escapeHtml(formatDate(s.created_at))}</td>
+                          </tr>
+                        `;
+                      })
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `,
+    (body) => {
+      body.querySelectorAll("[data-dossier-open-ch]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const chId = Number(row.dataset.dossierOpenCh);
+          if (state.challenges.some((c) => c.id === chId)) {
+            openChallengeModal(chId);
+          }
+        });
+      });
+    }
+  );
+}
+
+function openEditEventModal(eventId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  if (!ev) {
+    showToast("Operation not found.", "error");
+    return;
+  }
+
+  openModal(
+    `EDIT OPERATION // ${ev.title}`,
+    `
+      <form id="edit-event-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ev-title">Operation Title</label>
+            <input id="edit-ev-title" required minlength="3" maxlength="120" value="${escapeHtml(ev.title)}" />
+          </div>
+          <div class="field-group">
+            <label for="edit-ev-slug">Slug</label>
+            <input id="edit-ev-slug" required minlength="3" maxlength="80" class="mono" value="${escapeHtml(ev.slug)}" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="edit-ev-summary">Summary</label>
+          <input id="edit-ev-summary" required minlength="3" maxlength="240" value="${escapeHtml(ev.summary)}" />
+        </div>
+        <div class="field-group">
+          <label for="edit-ev-desc">Mission Briefing (Markdown-lite supported)</label>
+          <textarea id="edit-ev-desc" required minlength="3" maxlength="4000">${escapeHtml(
+            ev.description
+          )}</textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ev-status">Status</label>
+            <select id="edit-ev-status">
+              ${EVENT_STATUSES.map(
+                (st) => `<option value="${st}" ${ev.status === st ? "selected" : ""}>${st.toUpperCase()}</option>`
+              ).join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="edit-ev-max-team">Max Squad Size</label>
+            <input id="edit-ev-max-team" type="number" min="1" max="16" required value="${Number(
+              ev.max_team_size ?? 4
+            )}" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ev-starts">Starts At</label>
+            <input id="edit-ev-starts" required class="mono" value="${escapeHtml(ev.starts_at)}" />
+          </div>
+          <div class="field-group">
+            <label for="edit-ev-ends">Ends At</label>
+            <input id="edit-ev-ends" required class="mono" value="${escapeHtml(ev.ends_at)}" />
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
+          <button type="button" class="btn" id="btn-cancel-edit-ev">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-edit-ev">Save Changes</button>
+        </div>
+      </form>
+    `,
+    (body) => {
+      body.querySelector("#btn-cancel-edit-ev")?.addEventListener("click", closeModal);
+      body.querySelector("#edit-event-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = body.querySelector("#btn-save-edit-ev");
+        await withButtonBusy(saveBtn, "Saving...", async () => {
+          try {
+            await updateEvent(client, {
+              path: { id: eventId },
+              body: {
+                slug: body.querySelector("#edit-ev-slug").value.trim(),
+                title: body.querySelector("#edit-ev-title").value.trim(),
+                summary: body.querySelector("#edit-ev-summary").value.trim(),
+                description: body.querySelector("#edit-ev-desc").value.trim(),
+                status: body.querySelector("#edit-ev-status").value,
+                starts_at: body.querySelector("#edit-ev-starts").value.trim(),
+                ends_at: body.querySelector("#edit-ev-ends").value.trim(),
+                max_team_size: Number(body.querySelector("#edit-ev-max-team").value),
+              },
+            });
+            closeModal();
+            showToast("Operation updated.", "success");
+            await refreshAllData();
+          } catch (error) {
+            showToast(apiErrorMessage(error, "Could not update operation"), "error");
+          }
+        });
+      });
+    }
+  );
+}
+
+function openEditChallengeModal(challengeId) {
+  const ch = state.challenges.find((c) => c.id === challengeId);
+  if (!ch) {
+    showToast("Target record not found.", "error");
+    return;
+  }
+
+  openModal(
+    `EDIT TARGET // ${ch.title}`,
+    `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+        <span class="mono small text-muted">ID #${ch.id} &middot; ${ch.solve_count ?? 0} VERIFIED SOLVES</span>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-files">Manage Files</button>
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-flag">Secret Flag</button>
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-hint">Add Hint</button>
+        </div>
+      </div>
+
+      <form id="edit-challenge-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ch-event">Operation</label>
+            <select id="edit-ch-event" required>
+              ${state.events
+                .map(
+                  (ev) =>
+                    `<option value="${ev.id}" ${ev.id === ch.event_id ? "selected" : ""}>${escapeHtml(
+                      ev.title
+                    )}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="edit-ch-status">Status</label>
+            <select id="edit-ch-status" required>
+              ${["draft", "published", "archived"]
+                .map(
+                  (st) => `<option value="${st}" ${ch.status === st ? "selected" : ""}>${st.toUpperCase()}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ch-title">Target Title</label>
+            <input id="edit-ch-title" required minlength="2" maxlength="120" value="${escapeHtml(ch.title)}" />
+          </div>
+          <div class="field-group">
+            <label for="edit-ch-slug">Slug</label>
+            <input id="edit-ch-slug" required minlength="2" maxlength="80" class="mono" value="${escapeHtml(
+              ch.slug
+            )}" />
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="field-group">
+            <label for="edit-ch-cat">Domain</label>
+            <select id="edit-ch-cat" required>
+              ${CATEGORIES.map(
+                (cat) => `<option value="${cat}" ${ch.category === cat ? "selected" : ""}>${cat.toUpperCase()}</option>`
+              ).join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="edit-ch-diff">Difficulty</label>
+            <select id="edit-ch-diff" required>
+              ${DIFFICULTIES.map(
+                (d) => `<option value="${d}" ${ch.difficulty === d ? "selected" : ""}>${d.toUpperCase()}</option>`
+              ).join("")}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="edit-ch-pts">Points</label>
+            <input id="edit-ch-pts" type="number" min="10" max="5000" step="10" required value="${Number(
+              ch.points ?? 100
+            )}" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="edit-ch-prompt">Mission Prompt (Markdown-lite &amp; fenced code blocks supported)</label>
+          <textarea id="edit-ch-prompt" required minlength="5" maxlength="8000" rows="6">${escapeHtml(
+            ch.prompt
+          )}</textarea>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field-group">
+            <label for="edit-ch-conn">Connection / Command Info (optional)</label>
+            <input id="edit-ch-conn" maxlength="240" class="mono" value="${escapeHtml(
+              ch.connection_info || ""
+            )}" placeholder="nc host 31337" />
+          </div>
+          <div class="field-group">
+            <label for="edit-ch-author">Author Handle</label>
+            <input id="edit-ch-author" required minlength="2" maxlength="40" value="${escapeHtml(
+              ch.author_handle || "ops_lead"
+            )}" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="edit-ch-attach">Legacy External Attachment URL (optional)</label>
+          <input id="edit-ch-attach" maxlength="500" value="${escapeHtml(
+            ch.attachment_url || ""
+          )}" placeholder="https://..." />
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-edit-ch">Delete Target</button>
+          <div style="display:flex; gap:0.5rem;">
+            <button type="button" class="btn" id="btn-cancel-edit-ch">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-edit-ch">Save Target</button>
+          </div>
+        </div>
+      </form>
+    `,
+    (body) => {
+      body.querySelector("#btn-cancel-edit-ch")?.addEventListener("click", closeModal);
+      body.querySelector("#btn-edit-ch-files")?.addEventListener("click", () => openManageFilesModal(challengeId));
+      body.querySelector("#btn-edit-ch-flag")?.addEventListener("click", () => openEditFlagModal(challengeId, null));
+      body.querySelector("#btn-edit-ch-hint")?.addEventListener("click", () => openAddHintModal(challengeId));
+
+      body.querySelector("#btn-delete-edit-ch")?.addEventListener("click", async () => {
+        const ok = await confirmAction({
+          title: "DELETE TARGET",
+          message: `Permanently delete target "${ch.title}" and its linked hints/secrets/files?`,
+          confirmLabel: "Delete Target",
+        });
+        if (!ok) {
+          openEditChallengeModal(challengeId);
+          return;
+        }
+        try {
+          await deleteChallenge(client, { path: { id: challengeId } });
+          showToast(`Deleted target "${ch.title}".`, "info");
+          await refreshAllData();
+        } catch (error) {
+          showToast(apiErrorMessage(error, "Could not delete target"), "error");
+        }
+      });
+
+      body.querySelector("#edit-challenge-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = body.querySelector("#btn-save-edit-ch");
+        await withButtonBusy(saveBtn, "Saving...", async () => {
+          try {
+            await updateChallenge(client, {
+              path: { id: challengeId },
+              body: {
+                event_id: Number(body.querySelector("#edit-ch-event").value),
+                slug: body.querySelector("#edit-ch-slug").value.trim(),
+                title: body.querySelector("#edit-ch-title").value.trim(),
+                category: body.querySelector("#edit-ch-cat").value,
+                difficulty: body.querySelector("#edit-ch-diff").value,
+                points: Number(body.querySelector("#edit-ch-pts").value),
+                status: body.querySelector("#edit-ch-status").value,
+                prompt: body.querySelector("#edit-ch-prompt").value.trim(),
+                connection_info: body.querySelector("#edit-ch-conn").value.trim() || null,
+                attachment_url: body.querySelector("#edit-ch-attach").value.trim() || null,
+                author_handle: body.querySelector("#edit-ch-author").value.trim(),
+                solve_count: Number(ch.solve_count ?? 0),
+              },
+            });
+            closeModal();
+            showToast("Target updated.", "success");
+            await refreshAllData();
+          } catch (error) {
+            showToast(apiErrorMessage(error, "Could not update target"), "error");
+          }
+        });
+      });
+    }
+  );
 }
 
 async function openManageFilesModal(challengeId) {
@@ -4522,7 +4977,15 @@ async function openManageFilesModal(challengeId) {
       body.querySelectorAll("[data-vault-del-file]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = Number(btn.dataset.vaultDelFile);
-          if (!confirm("Remove this artifact from the challenge?")) return;
+          const ok = await confirmAction({
+            title: "REMOVE ARTIFACT",
+            message: "Remove this file artifact from the challenge?",
+            confirmLabel: "Remove File",
+          });
+          if (!ok) {
+            await openManageFilesModal(challengeId);
+            return;
+          }
           try {
             await deleteChallengeFile(client, { path: { id } });
             showToast("Artifact removed.", "info");
@@ -4932,10 +5395,64 @@ function bindGlobalListeners() {
   document.getElementById("modal-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "modal-backdrop") closeModal();
   });
+
+  document.getElementById("btn-live-sync")?.addEventListener("click", () => {
+    state.liveSync = !state.liveSync;
+    localStorage.setItem(STORAGE_LIVE_SYNC_KEY, state.liveSync ? "1" : "0");
+    applyLiveSyncUi();
+    showToast(
+      state.liveSync ? "Live telemetry sync enabled (15s interval)." : "Live telemetry sync paused.",
+      "info"
+    );
+  });
+
+  document.getElementById("btn-gpu-toggle")?.addEventListener("click", () => {
+    state.gpuPaused = !state.gpuPaused;
+    localStorage.setItem(STORAGE_GPU_PAUSED_KEY, state.gpuPaused ? "1" : "0");
+    bgEngine?.setPaused(state.gpuPaused);
+    applyGpuToggleUi();
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (!state.initialized) return;
+    const route = parseHashRoute();
+    if (route) applyHashRoute(route);
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeModal();
       setMobileNavOpen(false);
+      return;
+    }
+
+    const activeTag = document.activeElement?.tagName;
+    const isTyping =
+      activeTag === "INPUT" ||
+      activeTag === "TEXTAREA" ||
+      activeTag === "SELECT" ||
+      document.activeElement?.isContentEditable;
+
+    if (e.key === "/" && !isTyping && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (state.view !== "challenges") setView("challenges");
+      requestAnimationFrame(() => {
+        const search = document.getElementById("filter-search");
+        if (search) {
+          search.focus();
+          search.select();
+        }
+      });
+      return;
+    }
+
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && isModalOpen() && activeChallengeModalId && !isTyping) {
+      const btnId = e.key === "ArrowLeft" ? "btn-modal-prev-ch" : "btn-modal-next-ch";
+      const btn = document.getElementById(btnId);
+      if (btn && !btn.disabled) {
+        e.preventDefault();
+        btn.click();
+      }
     }
   });
 }
@@ -4953,13 +5470,18 @@ function initBackground() {
       canvas.id = "webgpu-bg";
       layer.replaceChildren(canvas);
       bgEngine = createWebGpuBackground(canvas, {
-        onBackendReady: (label) => { badge.textContent = label; },
+        onBackendReady: (label) => {
+          gpuBackendLabel = label;
+          bgEngine?.setPaused(state.gpuPaused);
+          applyGpuToggleUi();
+        },
       });
       bgEngine.setScene(state.view);
       bgEngine.setActivity(Math.min(1, state.solves.length / Math.max(1, state.publishedCount)));
     } catch {
       layer.replaceChildren();
-      badge.textContent = "STATIC BACKGROUND";
+      gpuBackendLabel = "STATIC BACKGROUND";
+      applyGpuToggleUi();
     }
   }
   document.addEventListener("visibilitychange", start);
@@ -4969,4 +5491,24 @@ function initBackground() {
 initBackground();
 initChartTooltips();
 bindGlobalListeners();
-refreshAllData();
+applyLiveSyncUi();
+applyGpuToggleUi();
+
+const initialEventsEl = document.getElementById("view-events");
+if (initialEventsEl) {
+  initialEventsEl.innerHTML = renderSkeletonCards(3);
+}
+
+refreshAllData()
+  .then(async () => {
+    startBackgroundTimers();
+    const initialRoute = parseHashRoute();
+    if (initialRoute) {
+      await applyHashRoute(initialRoute);
+    } else {
+      syncCurrentHash({ replace: true });
+    }
+  })
+  .catch((error) => {
+    showToast(apiErrorMessage(error, "Failed to connect to FlagForge API"), "error");
+  });

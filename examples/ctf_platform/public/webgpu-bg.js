@@ -540,6 +540,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     mouseY: 0,
     targetMouseX: 0,
     targetMouseY: 0,
+    paused: false,
     destroyed: false,
     elapsed: 0,
     lastFrame: performance.now(),
@@ -550,16 +551,16 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
   let frameId = 0;
   let frameTimer = 0;
   function queueFrame() {
-    if (drawFrame && !frameId && !document.hidden && !engineState.destroyed) {
+    if (drawFrame && !frameId && !document.hidden && !engineState.destroyed && !engineState.paused) {
       frameId = requestAnimationFrame(paint);
     }
   }
   function paint(now) {
     frameId = 0;
-    if (document.hidden || engineState.destroyed) return;
+    if (document.hidden || engineState.destroyed || engineState.paused) return;
     const started = performance.now();
     drawFrame(now);
-    if (reducedMotion.matches || frameId || !drawFrame) return;
+    if (reducedMotion.matches || frameId || !drawFrame || engineState.paused) return;
     if (compact.matches) {
       const drawMs = performance.now() - started;
       // Leave time for input and scrolling when a frame is expensive on this device.
@@ -1145,6 +1146,17 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     setScene,
     pulse,
     setActivity,
+    setPaused: (paused) => {
+      const next = Boolean(paused);
+      if (engineState.paused === next) return;
+      engineState.paused = next;
+      if (next) {
+        cancelFrame();
+      } else {
+        syncMotion();
+      }
+    },
+    isPaused: () => engineState.paused,
     getBackend: () => engineState.backend,
     destroy: () => {
       engineState.destroyed = true;

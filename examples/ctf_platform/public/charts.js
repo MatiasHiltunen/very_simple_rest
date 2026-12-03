@@ -535,7 +535,7 @@ export function renderChallengeSolveRateChart({ challenges, solves, teams, regis
             fbTeam ? ` · First Blood: [${fbTeam.tag}]` : " · Uncracked"
           }`;
           return `
-            <div class="hbar-row chart-hit" data-chart-tip="${escapeHtml(tip)}">
+            <div class="hbar-row is-clickable chart-hit" data-drill-challenge="${ch.id}" data-chart-tip="${escapeHtml(tip)}">
               <div class="hbar-meta">
                 <span class="hbar-name">
                   ${escapeHtml(ch.title)}
@@ -599,7 +599,7 @@ export function renderSquadMetricsChart({ teams, solves, registrations }) {
           const pct = Math.min(100, Math.round((val / maxVal) * 100));
           const tip = `[${s.team.tag}] ${s.team.name} | ${s.pts} PTS · ${s.solveCount} solve(s) · ${s.members} operator(s) · ${s.regs} event link(s)`;
           return `
-            <div class="hbar-row chart-hit" data-chart-tip="${escapeHtml(tip)}">
+            <div class="hbar-row is-clickable chart-hit" data-open-dossier="${s.team.id}" data-chart-tip="${escapeHtml(tip)}">
               <div class="hbar-meta">
                 <span class="hbar-name"><strong>[${escapeHtml(s.team.tag)}]</strong> ${escapeHtml(s.team.name)}</span>
                 <span class="mono small text-muted">
