@@ -51,7 +51,6 @@ export type AnnouncementListResponseInput = {
 
 export type AnnouncementUpdate = {
   "body": string;
-  "event_id": number;
   "pinned": boolean;
   "title": string;
 };
@@ -105,8 +104,7 @@ export type AuthMeResponse = {
 };
 
 export type AuthTokenResponse = {
-  "csrf_token"?: string;
-  "token": string;
+  "csrf_token": string;
 };
 
 export type Challenge = {
@@ -228,7 +226,6 @@ export type ChallengeFileListResponseInput = {
 };
 
 export type ChallengeFileUpdate = {
-  "challenge_id": number;
   "content_type"?: (string) | null;
   "description"?: (string) | null;
   "download_url": string;
@@ -287,7 +284,6 @@ export type ChallengeHintListResponseInput = {
 
 export type ChallengeHintUpdate = {
   "body": string;
-  "challenge_id": number;
   "sort_order": number;
   "title": string;
 };
@@ -507,9 +503,7 @@ export type EventRegistrationListResponseInput = {
   "total": number;
 };
 
-export type EventRegistrationUpdate = {
-  "event_id": number;
-};
+export type EventRegistrationUpdate = {};
 
 export type EventUpdate = {
   "description": string;
@@ -558,6 +552,29 @@ export type PasswordResetConfirmInput = {
 
 export type PasswordResetRequestInput = {
   "email": string;
+};
+
+export type PublicChallenge = {
+  "event_id": number;
+  "id"?: (number) | null;
+};
+
+export type PublicChallengeCreate = {
+  "event_id": number;
+};
+
+export type PublicChallengeListResponse = {
+  "count": number;
+  "items": Array<PublicChallenge>;
+  "limit"?: (number) | null;
+  "next_cursor"?: (string) | null;
+  "next_offset"?: (number) | null;
+  "offset": number;
+  "total": number;
+};
+
+export type PublicChallengeUpdate = {
+  "event_id": number;
 };
 
 export type RegisterInput = {
@@ -617,12 +634,30 @@ export type SolveListResponseInput = {
 };
 
 export type SolveUpdate = {
-  "awarded_points": number;
-  "challenge_id": number;
-  "event_id": number;
   "solver_handle": string;
-  "submitted_flag": string;
-  "team_id": number;
+};
+
+export type StarterPack = {
+  "id"?: (number) | null;
+  "payload": string;
+};
+
+export type StarterPackCreate = {
+  "payload": string;
+};
+
+export type StarterPackListResponse = {
+  "count": number;
+  "items": Array<StarterPack>;
+  "limit"?: (number) | null;
+  "next_cursor"?: (string) | null;
+  "next_offset"?: (number) | null;
+  "offset": number;
+  "total": number;
+};
+
+export type StarterPackUpdate = {
+  "payload": string;
 };
 
 export type StorageUploadResponse = {
@@ -787,17 +822,14 @@ export type TeamMemberListResponseInput = {
 
 export type TeamMemberUpdate = {
   "handle": string;
-  "join_code"?: (string) | null;
   "role": "captain" | "member";
 };
 
 export type TeamUpdate = {
   "affiliation"?: (string) | null;
   "bio"?: (string) | null;
-  "member_count": number;
   "name": string;
   "tag": string;
-  "total_solves": number;
 };
 
 export type VerificationResendInput = {

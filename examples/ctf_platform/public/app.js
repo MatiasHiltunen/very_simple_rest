@@ -30,6 +30,7 @@ import {
   getAccountRecord,
   getChallenge,
   getEvent,
+  getStarterPack,
   listAnnouncement,
   listBuiltinAuthUsers,
   listChallenge,
@@ -97,7 +98,11 @@ import {
 import { parseHashRoute, syncHashRoute } from "./js/router.js";
 import { computeIntegrityReport as runIntegrityReport } from "./js/integrity.js";
 
-const STORAGE_TOKEN_KEY = "flagforge_access_token";
+localStorage.removeItem("flagforge_access_token");
+function readCsrfCookie() {
+  const prefix = "__Host-flagforge_csrf=";
+  return document.cookie.split(/;\s*/).find((part) => part.startsWith(prefix))?.slice(prefix.length) || "";
+}
 const STORAGE_TEAM_KEY = "flagforge_active_team_id";
 const STORAGE_HANDLE_KEY = "flagforge_player_handle";
 const STORAGE_NAV_COLLAPSED_KEY = "flagforge_sidebar_collapsed";
@@ -129,7 +134,6 @@ const state = {
   liveSync: localStorage.getItem(STORAGE_LIVE_SYNC_KEY) !== "0",
   gpuPaused: localStorage.getItem(STORAGE_GPU_PAUSED_KEY) === "1",
   initialized: false,
-  token: localStorage.getItem(STORAGE_TOKEN_KEY) || "",
   account: null,
   events: [],
   selectedEventId: null,
@@ -164,14 +168,8 @@ const state = {
 
 const client = createClient({
   serverUrl: "/api",
-  getAccessToken: () => state.token || null,
-  fetch: (input, init = {}) => {
-    const headers = new Headers(init.headers ?? undefined);
-    if (state.token && !headers.has("authorization")) {
-      headers.set("authorization", `Bearer ${state.token}`);
-    }
-    return globalThis.fetch(input, { ...init, headers });
-  },
+  credentials: "same-origin",
+  getCsrfToken: readCsrfCookie,
 });
 
 function isAdmin() {
@@ -280,13 +278,19 @@ let dataRequests = new Map();
 let overviewReady = Promise.resolve();
 let renderVersion = 0;
 let refreshChrome = true;
-let dataToken = state.token;
+let dataSession = readCsrfCookie();
 
-function clearPreviousSession() {
-  if (dataToken === state.token) return;
-  dataToken = state.token;
+function clearPreviousSession(force = false) {
+  const session = readCsrfCookie();
+  if (!force && dataSession === session) return;
+  dataSession = session;
+  state.account = null;
+  state.events = [];
+  state.teams = [];
+  state.solves = [];
   for (const key of Object.keys(viewCollections)) state[key] = [];
   state.selectedEventDetail = null;
+  closeModal();
   for (const panel of document.querySelectorAll(".view-panel")) panel.replaceChildren();
 }
 
@@ -321,19 +325,17 @@ async function loadSelectedEventDetail() {
 }
 
 async function hydrateAccount(requests) {
-  if (!state.token) {
+  if (!readCsrfCookie()) {
     state.account = null;
     return;
   }
   try {
     const account = await getAccountRecord(client);
     if (requests === dataRequests) state.account = account;
-  } catch {
+  } catch (error) {
     if (requests !== dataRequests) return;
-    state.token = "";
-    state.account = null;
-    localStorage.removeItem(STORAGE_TOKEN_KEY);
-    clearPreviousSession();
+    if (error.status !== 401) throw error;
+    clearPreviousSession(true);
   }
 }
 
@@ -519,6 +521,7 @@ function refreshAllData() {
 }
 
 async function pollLiveSync() {
+  clearPreviousSession();
   const prevFingerprint = lastSyncFingerprint || computeStateFingerprint();
   const requests = new Map();
   dataRequests = requests;
@@ -940,9 +943,7 @@ function openAuthModal(mode = "login") {
               localStorage.setItem(STORAGE_HANDLE_KEY, state.playerHandle);
             }
           }
-          const authRes = await loginUser(client, { body: { email, password } });
-          state.token = authRes.token;
-          localStorage.setItem(STORAGE_TOKEN_KEY, state.token);
+          await loginUser(client, { body: { email, password } });
           closeModal();
           showToast(isRegister ? "Operator registered & authenticated." : "Session authenticated.", "success");
           await refreshAllData();
@@ -957,14 +958,15 @@ function openAuthModal(mode = "login") {
 async function handleLogout() {
   try {
     await logoutUser(client);
-  } catch {
-    // Ignore expired session logout error
+  } catch (error) {
+    if (error.status !== 401) {
+      showToast(apiErrorMessage(error, "Could not end the session"), "error");
+      return;
+    }
   }
-  state.token = "";
-  state.account = null;
+  clearPreviousSession(true);
   state.activeTeamId = null;
   state.adminUsers = [];
-  localStorage.removeItem(STORAGE_TOKEN_KEY);
   localStorage.removeItem(STORAGE_TEAM_KEY);
   showToast("Session terminated.", "info");
   await refreshAllData();
@@ -3517,7 +3519,7 @@ function renderOrganizerView() {
             }</div>
           </div>
           <div class="card-actions" style="margin-top:0.85rem;">
-            <button class="btn btn-sm btn-primary" id="btn-seed-demo">Seed Starter CTF (6 Targets)</button>
+            <button class="btn btn-sm btn-primary" id="btn-seed-demo">Create Practice Event (6 Challenges)</button>
             <button class="btn btn-sm" id="btn-view-secrets">Inspect Secret Vault (${state.secrets.length})</button>
           </div>
         </div>
@@ -3580,7 +3582,7 @@ function renderOrganizerView() {
             <div>&gt; _</div>
           </div>
           <div class="card-actions" style="margin-top:0.9rem;">
-            <button class="btn btn-primary" id="btn-seed-demo">Seed Starter CTF (6 Targets)</button>
+            <button class="btn btn-primary" id="btn-seed-demo">Create Practice Event (6 Challenges)</button>
             <button class="btn" id="btn-view-secrets">Inspect Secret Flags (${state.secrets.length})</button>
           </div>
         </div>
@@ -3912,7 +3914,7 @@ function renderOrganizerView() {
         <div class="view-subtitle">ISOLATED &middot; ADMIN-CONTROLLED &middot; CHALLENGE AUTHORING</div>
       </div>
       <div class="card-actions" style="margin:0; padding:0;">
-        <button class="btn btn-sm btn-primary" id="btn-seed-demo-top">Seed Starter Event</button>
+        <button class="btn btn-sm btn-primary" id="btn-seed-demo-top">Create Practice Event</button>
         <button class="btn btn-sm" id="btn-view-secrets-top">Secret Vault (${state.secrets.length})</button>
       </div>
     </div>
@@ -5362,11 +5364,13 @@ async function seedStarterCtfEvent() {
   }
 
   try {
+    const pack = await getStarterPack(client, { path: { id: 1 } });
+    const starterChallenges = JSON.parse(pack.payload);
     await createEvent(client, {
       body: {
         slug: starterSlug,
         title: "Nordic Cyber Ops 2026",
-        summary: "Live 6-challenge Jeopardy CTF showcasing Web, Crypto, Forensics, Rev, OSINT, and Pwn.",
+        summary: "Practice event with six starter challenges. Their answers are published with the FlagForge example.",
         description:
           "Welcome to Nordic Cyber Ops 2026!\n\nForm a squad (up to 4 operators), register for this operation, and capture flags in `FLAG{...}` format. Flags are verified server-side via declarative VSR SQL policies, and counters update atomically.",
         status: "live",
@@ -5388,93 +5392,6 @@ async function seedStarterCtfEvent() {
         pinned: true,
       },
     });
-
-    const starterChallenges = [
-      {
-        slug: "sanity-base64-beacon",
-        title: "Base64 Beacon",
-        category: "misc",
-        difficulty: "easy",
-        points: 100,
-        author_handle: "ops_lead",
-        prompt:
-          "An automated telemetry beacon broadcast the following payload on startup:\n\n`RkxBR3t3ZWxjb21lX3RvX2ZsYWdmb3JnZV8yMDI2fQ==`\n\nDecode the payload to recover the flag.",
-        connection_info: "echo 'RkxBR3t3ZWxjb21lX3RvX2ZsYWdmb3JnZV8yMDI2fQ==' | base64 -d",
-        flag: "FLAG{welcome_to_flagforge_2026}",
-        hintTitle: "Standard encoding",
-        hintBody: "That trailing `==` is a classic Base64 padding signature.",
-      },
-      {
-        slug: "caesar-shift-cipher",
-        title: "Nordic Shift",
-        category: "crypto",
-        difficulty: "easy",
-        points: 150,
-        author_handle: "crypt0_nora",
-        prompt:
-          "We intercepted an old Caesar-shifted message using ROT13:\n\n`SYNT{ebg13_vf_abg_rapelcgvba}`\n\nRecover the original `FLAG{...}` plaintext.",
-        connection_info: null,
-        flag: "FLAG{rot13_is_not_encryption}",
-        hintTitle: "Look at the prefix",
-        hintBody: "Notice how `SYNT` maps to `FLAG` when shifted by 13 letters.",
-      },
-      {
-        slug: "jwt-header-inspect",
-        title: "OpenAPI Recon",
-        category: "web",
-        difficulty: "medium",
-        points: 250,
-        author_handle: "web_hawk",
-        prompt:
-          "A developer accidentally left a hex-encoded secret string in their debug notes:\n\n`464c41477b7673725f706f6c69636965735f72756c657d`\n\nConvert the hex bytes to ASCII to claim the flag.",
-        connection_info: "GET /openapi.json",
-        flag: "FLAG{vsr_policies_rule}",
-        hintTitle: "ASCII hex",
-        hintBody: "`0x46` = 'F', `0x4c` = 'L', `0x41` = 'A', `0x47` = 'G'.",
-      },
-      {
-        slug: "xor-packet-capture",
-        title: "Single-Byte XOR Frame",
-        category: "forensics",
-        difficulty: "medium",
-        points: 300,
-        author_handle: "pcap_sven",
-        prompt:
-          "A suspicious network frame was XOR-masked with a single constant key byte `0x2A`.\n\nHex bytes:\n`6c 66 6b 6d 51 52 45 58 75 4f 4b 59 53 75 4c 46 4b 4d 57`\n\nXOR every byte with `0x2A` to reveal the flag.",
-        connection_info: null,
-        flag: "FLAG{xor_easy_flag}",
-        hintTitle: "Quick Python one-liner",
-        hintBody: "`bytes(b ^ 0x2A for b in bytes.fromhex('6c666b6d51524558754f4b5953754c464b4d57'))`",
-      },
-      {
-        slug: "rev-reversed-binary-check",
-        title: "Mirror Crackme",
-        category: "rev",
-        difficulty: "hard",
-        points: 400,
-        author_handle: "ghidra_kai",
-        prompt:
-          "Decompiling `check_license()` reveals the binary compares `input.chars().rev()` against:\n\n`}tsur_ni_esrever{GALF`\n\nWhat input passes the check?",
-        connection_info: null,
-        flag: "FLAG{reverse_in_rust}",
-        hintTitle: "Read right to left",
-        hintBody: "Reverse the entire string character-by-character.",
-      },
-      {
-        slug: "pwn-stack-canary-notes",
-        title: "Canary Blueprint",
-        category: "pwn",
-        difficulty: "insane",
-        points: 500,
-        author_handle: "rop_mira",
-        prompt:
-          "A hardened service prints a 4-word leak in little-endian 32-bit hex:\n\n`0x47414c46 0x706f727b 0x6168635f 0x7d36326e`\n\nDecode each 32-bit little-endian integer as 4 ASCII characters and concatenate them.",
-        connection_info: "nc pwn.flagforge.local 31337",
-        flag: "FLAG{rop_chan26}",
-        hintTitle: "Endianness matters",
-        hintBody: "`0x47414c46` in little-endian byte order is `46 4C 41 47` = `FLAG`.",
-      },
-    ];
 
     for (const item of starterChallenges) {
       await createChallenge(client, {

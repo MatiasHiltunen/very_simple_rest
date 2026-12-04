@@ -1,5 +1,5 @@
 use super::*;
-use actix_web::cookie::{Cookie, SameSite, time::Duration as CookieDuration};
+use actix_web::cookie_0_18::{Cookie, SameSite, time::Duration as CookieDuration};
 
 fn response_cookies(response: &reqwest::Response) -> Vec<Cookie<'static>> {
     response
@@ -41,6 +41,7 @@ async fn login_and_logout_cookie_contract_matches_across_native_actix_and_axum()
         fixture.settings.access_token_ttl_seconds = 600;
         if cookie_mode {
             let cookies = fixture.settings.session_cookie.as_mut().unwrap();
+            cookies.cookie_only = true;
             cookies.name = "custom_session".into();
             cookies.csrf_cookie_name = "custom_csrf".into();
             cookies.csrf_header_name = "x-custom-csrf".into();
@@ -97,7 +98,12 @@ async fn login_and_logout_cookie_contract_matches_across_native_actix_and_axum()
             assert_eq!(response.headers()["cache-control"], "no-store");
             let issued = response_cookies(&response);
             let body: Value = response.json().await.unwrap();
-            let token = body["token"].as_str().unwrap();
+            let token = if cookie_settings.is_some() {
+                assert!(body.get("token").is_none());
+                issued[0].value()
+            } else {
+                body["token"].as_str().unwrap()
+            };
             tokens.push(token.to_owned());
             if let Some(settings) = cookie_settings {
                 let csrf = body["csrf_token"].as_str().unwrap();

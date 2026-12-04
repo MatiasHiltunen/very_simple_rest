@@ -89,7 +89,7 @@ where
         let configure = configure.clone();
 
         App::new()
-            .wrap(Logger::default())
+            .wrap(Logger::new("%a %U %s %b %T"))
             .wrap_fn(|req, service| {
                 let method = req.method().as_str().to_owned();
                 let route = req

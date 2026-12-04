@@ -1,13 +1,10 @@
 # Dependencies
 
-Last verified: 2026-09-06. Version availability was checked against crates.io
-and npm, not inferred from the previous lockfiles.
+The September 2026 upgrade used the versions available from crates.io and npm on September 6. The December 4 security update is recorded below.
 
-## Supported Upgrade Set
+## September 2026 upgrade
 
-All 60 direct external Rust crates resolve to their latest stable release in
-`Cargo.lock`. Broad compatible manifest requirements are retained where a
-major-version migration is unnecessary. Use `--locked` for reproducible builds.
+That upgrade brought 60 direct external Rust crates to their then-current stable releases. Use `--locked` to reproduce the versions selected in `Cargo.lock`.
 
 Notable upgrades are SQLx 0.9.0, Turso 0.7.2, jsonwebtoken 11.0.0, Syn 3.0.5,
 prettyplease 0.3.0, garde 0.23.0, object_store 0.14.1, actix-files 0.7.0,
@@ -43,23 +40,13 @@ audit-clean based on this workspace audit. The advisory concerns esbuild's
 Windows development server; VSR uses its transformation API, not that server.
 [esbuild advisory](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr).
 
-## Outstanding Rust Advisories
+## Security verification
 
-Both npm lockfiles pass `npm audit --include=dev` with zero vulnerabilities.
-`cargo audit` still exits nonzero. These findings are not suppressed or waived.
+On 2026-12-04 the workspace Cargo lockfile passed `cargo audit` with zero vulnerability-class findings. Both npm lockfiles passed `npm audit --include=dev`.
 
-| Dependency path | Advisory | Status |
-| --- | --- | --- |
-| actix-web / actix-http 3.13.5 -> h2 0.3.27 | [RUSTSEC-2026-0258](https://rustsec.org/advisories/RUSTSEC-2026-0258.html) | HTTP/2 empty DATA frames can cause unbounded memory use. The fix is in h2 >=0.4.16, outside Actix's current compatible dependency range. A newer h2 0.4 elsewhere in the lockfile does not fix this copy. |
-| jsonwebtoken 11.0.0 (`rust_crypto`) -> rsa 0.9.10 | [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) | No patched release. The advisory concerns private-key timing leakage; VSR's configured JWT algorithms are HMAC, ECDSA, and EdDSA, not RSA. This is a reachability observation, not a formal waiver. |
-| sqlx-mysql 0.9.0 (`mysql-rsa`) -> rsa 0.10.0-rc.18 | [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) | SQLx uses server public-key encryption for authentication. Private-key operations are not part of that path. The upstream dependency is a release candidate even though the direct SQLx release is stable. |
-| Turso 0.7.2 -> tantivy 0.26.1 -> lru 0.16.4 | [RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html) | Unsoundness warning, fixed in lru >=0.18.2. Exploitation requires particular panicking-key/drop and unwind behavior; reachability through Tantivy has not been demonstrated. |
-| garde -> phonenumber -> postcard -> heapless -> atomic-polyfill 1.0.3 | [RUSTSEC-2023-0089](https://rustsec.org/advisories/RUSTSEC-2023-0089.html) | Unmaintained dependency warning in the all-target lockfile; not active in the tested macOS dependency tree. |
+Actix Web 4.21 and Actix HTTP 3.22.3 handle the application HTTP connection. VSR disables Actix's optional HTTP/2 implementation because it depends on h2 0.3.27. The FlagForge deployment terminates public HTTP/2 at Ferron. VSR uses cookie 0.18 and the AWS-LC provider for jsonwebtoken. The optional MySQL driver resolves RSA 0.10.0. SQLite uses libsqlite3-sys 0.40.0.
 
-Before deployment, either update the owning upstream dependency, deliberately
-disable an affected capability with compatibility tests, or record an approved,
-time-limited risk exception. Do not force incompatible h2/lru versions into
-their parents or silently disable transport/database features.
+RustSec still flags possible unsoundness in heapless 0.7.17 through garde's phone-number validator and in lru 0.16.4 through optional Turso/Tantivy. The workspace also has maintenance warnings for atomic-polyfill, chrono, humantime and pin-utils. Check the current advisory output when changing these dependencies or deployment features.
 
 ## Verification
 

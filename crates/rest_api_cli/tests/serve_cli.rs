@@ -1416,13 +1416,13 @@ fn vsr_serve_supports_admin_verification_resend_and_auth_email_pages() {
     let captured = wait_for_capture_count(&capture_dir, 2, Duration::from_secs(10));
     let reset_capture = captured
         .iter()
-        .find(|path| url_from_capture(path).contains("/password-reset?token="))
+        .find(|path| url_from_capture(path).contains("/password-reset#token="))
         .expect("reset email should be captured");
     let reset_token = token_from_capture(reset_capture);
     let reset_url = url_from_capture(reset_capture);
     let reset_path = path_and_query_from_url(&reset_url);
     assert!(
-        reset_path.starts_with("/api/auth/password-reset?token="),
+        reset_path.starts_with("/api/auth/password-reset#token="),
         "unexpected password reset url: {reset_url}"
     );
 
@@ -4139,13 +4139,13 @@ fn vsr_serve_bridgeboard_example_supports_clean_room_e2e() {
     let captured = wait_for_capture_count(&capture_dir, 2, Duration::from_secs(10));
     let reset_capture = captured
         .iter()
-        .find(|path| url_from_capture(path).contains("/password-reset?token="))
+        .find(|path| url_from_capture(path).contains("/password-reset#token="))
         .expect("reset email should be captured");
     let reset_token = token_from_capture(reset_capture);
     let reset_url = url_from_capture(reset_capture);
     let reset_path_and_query = path_and_query_from_url(&reset_url);
     assert!(
-        reset_path_and_query.starts_with("/api/auth/password-reset?token="),
+        reset_path_and_query.starts_with("/api/auth/password-reset#token="),
         "unexpected reset link path: {reset_path_and_query}"
     );
 

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use rand::distr::{Alphanumeric, SampleString};
@@ -604,7 +605,7 @@ pub fn write_env_file(
             let backup_path = env_path
                 .parent()
                 .map_or_else(|| PathBuf::from(&backup_name), |parent| parent.join(&backup_name));
-            std::fs::copy(&env_path, &backup_path)?;
+            write_private_file(&backup_path, &std::fs::read(&env_path)?, false)?;
             Some(backup_path)
         } else {
             None
@@ -627,7 +628,7 @@ pub fn write_env_file(
         &render_env_template_with_config(&config, mode),
         &preserved_assignments,
     );
-    std::fs::write(&env_path, content)?;
+    write_private_file(&env_path, content.as_bytes(), refuse_existing)?;
 
     Ok(EnvFileReport {
         path: env_path,
@@ -650,6 +651,36 @@ pub fn write_env_file(
         preserved_jwt_secret,
         mode,
     })
+}
+
+fn write_private_file(path: &Path, contents: &[u8], refuse_existing: bool) -> std::io::Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    file.write_all(contents)?;
+    file.as_file().sync_all()?;
+    if refuse_existing {
+        file.persist_noclobber(path)?;
+    } else {
+        file.persist(path)?;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod secret_file_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn regenerating_env_restricts_both_the_original_and_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = dir.path().join(".env");
+        std::fs::write(&env, "ADMIN_EMAIL=fixture@example.test\n").unwrap();
+        std::fs::set_permissions(&env, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let report = write_env_file(Some(&env), None, true, false, EnvTemplateMode::Development).unwrap();
+        for path in [env, report.backup_path.unwrap()] {
+            assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
 }
 
 /// Generate or update the default `.env` file while backing up any existing file.

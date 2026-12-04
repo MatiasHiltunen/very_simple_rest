@@ -1078,6 +1078,114 @@ export async function listSolveByChallenges(client: VsrClient, params: ListSolve
   });
 }
 
+export type ListPublicChallengeQuery = Page<"event_id" | "id">
+  & {
+  "filter_event_id"?: number;
+  "filter_id"?: number;
+};
+export type ListPublicChallengeRequest = {
+  "query"?: ListPublicChallengeQuery;
+} &
+  Req;
+
+export async function listPublicChallenge(client: VsrClient, params: ListPublicChallengeRequest = {}): Promise<Schemas.PublicChallengeListResponse> {
+  return client.request<Schemas.PublicChallengeListResponse>({
+    method: "GET",
+    path: "/ctf_public_challenge",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CreatePublicChallengeRequest = {
+  "body": Schemas.PublicChallengeCreate;
+} &
+  Req;
+
+export async function createPublicChallenge(client: VsrClient, params: CreatePublicChallengeRequest): Promise<void> {
+  return client.request<void>({
+    method: "POST",
+    path: "/ctf_public_challenge",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CountPublicChallengeQuery = {
+  "filter_event_id"?: number;
+  "filter_id"?: number;
+};
+export type CountPublicChallengeRequest = {
+  "query"?: CountPublicChallengeQuery;
+} &
+  Req;
+
+export async function countPublicChallenge(client: VsrClient, params: CountPublicChallengeRequest = {}): Promise<Schemas.CountResponse> {
+  return client.request<Schemas.CountResponse>({
+    method: "GET",
+    path: "/ctf_public_challenge/count",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type GetPublicChallengeRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function getPublicChallenge(client: VsrClient, params: GetPublicChallengeRequest): Promise<Schemas.PublicChallenge> {
+  return client.request<Schemas.PublicChallenge>({
+    method: "GET",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type UpdatePublicChallengeRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  {
+  "body": Schemas.PublicChallengeUpdate;
+} &
+  Req;
+
+export async function updatePublicChallenge(client: VsrClient, params: UpdatePublicChallengeRequest): Promise<void> {
+  return client.request<void>({
+    method: "PUT",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type DeletePublicChallengeRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function deletePublicChallenge(client: VsrClient, params: DeletePublicChallengeRequest): Promise<void> {
+  return client.request<void>({
+    method: "DELETE",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export type ListEventRegistrationQuery = Page<"created_at" | "updated_at" | "event_id" | "id" | "registered_by_user_id" | "team_id">
   & DR<"filter_created_at" | "filter_updated_at">
   & {
@@ -1614,6 +1722,116 @@ export async function deleteSolve(client: VsrClient, params: DeleteSolveRequest)
   return client.request<void>({
     method: "DELETE",
     path: interpolatePath("/solves/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type ListStarterPackQuery = Page<"id" | "payload">
+  & {
+  "filter_id"?: number;
+  "filter_payload"?: string;
+  "filter_payload_contains"?: string;
+};
+export type ListStarterPackRequest = {
+  "query"?: ListStarterPackQuery;
+} &
+  Req;
+
+export async function listStarterPack(client: VsrClient, params: ListStarterPackRequest = {}): Promise<Schemas.StarterPackListResponse> {
+  return client.request<Schemas.StarterPackListResponse>({
+    method: "GET",
+    path: "/starter-packs",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CreateStarterPackRequest = {
+  "body": Schemas.StarterPackCreate;
+} &
+  Req;
+
+export async function createStarterPack(client: VsrClient, params: CreateStarterPackRequest): Promise<void> {
+  return client.request<void>({
+    method: "POST",
+    path: "/starter-packs",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CountStarterPackQuery = {
+  "filter_id"?: number;
+  "filter_payload"?: string;
+  "filter_payload_contains"?: string;
+};
+export type CountStarterPackRequest = {
+  "query"?: CountStarterPackQuery;
+} &
+  Req;
+
+export async function countStarterPack(client: VsrClient, params: CountStarterPackRequest = {}): Promise<Schemas.CountResponse> {
+  return client.request<Schemas.CountResponse>({
+    method: "GET",
+    path: "/starter-packs/count",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type GetStarterPackRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function getStarterPack(client: VsrClient, params: GetStarterPackRequest): Promise<Schemas.StarterPack> {
+  return client.request<Schemas.StarterPack>({
+    method: "GET",
+    path: interpolatePath("/starter-packs/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type UpdateStarterPackRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  {
+  "body": Schemas.StarterPackUpdate;
+} &
+  Req;
+
+export async function updateStarterPack(client: VsrClient, params: UpdateStarterPackRequest): Promise<void> {
+  return client.request<void>({
+    method: "PUT",
+    path: interpolatePath("/starter-packs/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type DeleteStarterPackRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function deleteStarterPack(client: VsrClient, params: DeleteStarterPackRequest): Promise<void> {
+  return client.request<void>({
+    method: "DELETE",
+    path: interpolatePath("/starter-packs/{id}", params.path),
     ...r(params),
     requiresBearerAuth: true,
   });

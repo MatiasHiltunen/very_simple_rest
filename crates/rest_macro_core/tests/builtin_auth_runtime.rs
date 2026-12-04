@@ -32,6 +32,18 @@ struct Fixture {
 static PASSWORD_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(feature = "auth-email")]
+async fn reset_email_scenario(limiter: &auth::AuthRateLimiter) {
+    use vsr_runtime::auth::admission::AuthRateLimitScope;
+    use vsr_runtime::rate_limit::{RateLimitKey, RateLimitStore};
+
+    // Independent provider scenarios exercise different outcomes from the same
+    // loopback peer. Each starts with the normal, full recovery budget.
+    let scope = AuthRateLimitScope::RecoveryEmail.as_str();
+    limiter.reset(&RateLimitKey::Custom(format!("auth:{scope}:127.0.0.1")))
+        .await.unwrap();
+}
+
+#[cfg(feature = "auth-email")]
 mod builtin_auth_email_flow;
 
 mod builtin_auth_registration_flow;

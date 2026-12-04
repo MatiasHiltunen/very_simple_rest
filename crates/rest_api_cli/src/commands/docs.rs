@@ -1548,6 +1548,14 @@ referenced by `exists` conditions.\n\n",
                 "Prepends a logical key prefix inside the selected backend before mapping requests to objects.",
             ),
             row(
+                "storage.public_mounts[].public_keys_view",
+                "String",
+                "None",
+                "No",
+                "SQL view name",
+                "The view's `object_key` column lists the files visitors may download. Each download checks current visibility.",
+            ),
+            row(
                 "storage.public_mounts[].cache",
                 "Enum",
                 "Revalidate",
@@ -2461,6 +2469,14 @@ disable enforcement; zero values are invalid. Store capacity is currently\n\
 configurable only by explicit Rust consumers, not through EON.",
         &[
             row(
+                "security.rate_limits.create.<resource>",
+                "RateLimitRule",
+                "Unlimited",
+                "No",
+                "Map with positive `requests` and `window_seconds`",
+                "Use the resource's collection name. Each attempted create uses the signed-in account's quota. Anonymous requests use the client address.",
+            ),
+            row(
                 "security.rate_limits.login.requests",
                 "u32",
                 "None",
@@ -2800,6 +2816,14 @@ configurable only by explicit Rust consumers, not through EON.",
         "Session Cookie",
         "Cookie-session auth is opt-in. Once the block exists, defaults are filled for any omitted keys.",
         &[
+            row(
+                "security.auth.session_cookie.cookie_only",
+                "Bool",
+                "false",
+                "No",
+                "true or false",
+                "With this enabled the session cookie carries the access token and the login JSON contains only the CSRF token.",
+            ),
             row(
                 "security.auth.session_cookie.name",
                 "String",

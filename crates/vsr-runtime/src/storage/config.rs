@@ -33,6 +33,8 @@ pub struct StoragePublicMount {
     pub backend: String,
     /// Object key prefix within the backend.
     pub key_prefix: String,
+    /// Optional SQL view exposing one `object_key` column of downloadable keys.
+    pub public_keys_view: Option<String>,
     /// Cache policy for public responses.
     pub cache: StaticCacheProfile,
 }

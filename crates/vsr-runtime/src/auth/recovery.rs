@@ -130,6 +130,16 @@ pub trait RecoveryRepository: Send + Sync + 'static {
     type Transaction: RecoveryTransaction;
     /// Acquire a fresh transaction for one token operation.
     fn begin(&self) -> impl Future<Output = Result<Self::Transaction, AccountError>> + Send;
+
+    /// Read eligibility before performing expensive password hashing. Drivers may use a read-only query.
+    fn pending(&self, digest: &str, purpose: TokenPurpose) -> impl Future<Output = Result<Option<PendingToken>, AccountError>> + Send {
+        async move {
+            let tx = self.begin().await?;
+            let token = tx.pending(digest, purpose).await?;
+            tx.rollback().await?;
+            Ok(token)
+        }
+    }
 }
 
 /// Verification/reset policy; email delivery and token issuance are separate.
@@ -158,7 +168,8 @@ impl<R: RecoveryRepository, C: Clock> RecoveryService<R, C> {
             .await
     }
 
-    /// Validate and hash outside the transaction, then consume exactly once.
+    /// Reject unusable tokens before scheduling expensive work. Release the
+    /// preflight transaction before bcrypt, then atomically recheck and consume.
     /// HTTP adapters still own request limits/rate limiting and JSON extraction.
     pub async fn reset_password(
         &self,
@@ -167,6 +178,19 @@ impl<R: RecoveryRepository, C: Clock> RecoveryService<R, C> {
     ) -> Result<TokenActionOutcome, AccountError> {
         let raw = normalized_token(raw, TokenPurpose::PasswordReset)?;
         validate_password(new)?;
+        let purpose = TokenPurpose::PasswordReset;
+        let pending = self.repository.pending(&token_digest(raw), purpose).await?;
+        let Some(token) = pending else {
+            return Ok(TokenActionOutcome::Invalid);
+        };
+        if token.requested_email.as_deref().is_none_or(str::is_empty) {
+            return Ok(TokenActionOutcome::Invalid);
+        }
+        if DateTime::parse_from_rfc3339(&token.expires_at)
+            .map_or(true, |expiry| expiry.timestamp_micros() <= self.clock.now_unix_micros())
+        {
+            return Ok(TokenActionOutcome::Expired);
+        }
         let hash = password::hash(new, 12).await?;
         self.consume(raw, TokenPurpose::PasswordReset, Some(&hash))
             .await

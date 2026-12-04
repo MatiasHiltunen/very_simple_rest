@@ -375,12 +375,26 @@ impl RowPolicies {
         filters
     }
 
-    /// Return current-row fields controlled by read, update, or delete filters.
+    /// Fields that ordinary updates may not reassign. A create requirement
+    /// validates its input once, so those input values must remain immutable.
     pub fn controlled_filter_fields(&self) -> BTreeSet<String> {
         let mut fields = BTreeSet::new();
         collect_scope_controlled_fields(self.read.as_ref(), &mut fields);
         collect_scope_controlled_fields(self.update.as_ref(), &mut fields);
         collect_scope_controlled_fields(self.delete.as_ref(), &mut fields);
+        if let Some(require) = &self.create_require {
+            require.collect_controlled_fields(&mut fields);
+            let mut filters = Vec::new();
+            require.collect_filters(&mut filters);
+            for filter in filters {
+                if let PolicyFilterOperator::Equals(PolicyComparisonValue::Source(
+                    PolicyValueSource::InputField(input),
+                )) = &filter.operator
+                {
+                    fields.insert(input.clone());
+                }
+            }
+        }
         fields
     }
 
@@ -439,6 +453,23 @@ mod tests {
         PolicyComparisonValue, PolicyExistsCondition, PolicyExistsFilter, PolicyFilter,
         PolicyFilterExpression, PolicyFilterOperator, PolicyValueSource, RowPolicies,
     };
+
+    #[test]
+    fn create_scope_inputs_are_immutable_without_locking_related_row_columns() {
+        let policies = RowPolicies {
+            create_require: Some(PolicyFilterExpression::Exists(PolicyExistsFilter {
+                resource: "families".into(),
+                condition: PolicyExistsCondition::Match(PolicyFilter {
+                    field: "id".into(),
+                    operator: PolicyFilterOperator::Equals(PolicyComparisonValue::Source(
+                        PolicyValueSource::InputField("family_id".into()),
+                    )),
+                }),
+            })),
+            ..RowPolicies::default()
+        };
+        assert_eq!(policies.controlled_filter_fields(), ["family_id".to_owned()].into());
+    }
 
     #[test]
     fn nested_exists_traversal_keeps_row_fields_and_related_index_targets() {

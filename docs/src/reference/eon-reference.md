@@ -457,6 +457,7 @@ The optional `storage` block declares named object-storage backends, public read
 | storage.public_mounts[].mount | String | None | Yes | Absolute URL path beginning with `/` | Cannot conflict with `/api`, `/auth`, `/docs`, or `/openapi.json`. |
 | storage.public_mounts[].backend | String | None | Yes | Declared backend name | Must reference one of `storage.backends[].name`. |
 | storage.public_mounts[].prefix | String | Empty prefix | No | Relative object key prefix | Prepends a logical key prefix inside the selected backend before mapping requests to objects. |
+| storage.public_mounts[].public_keys_view | String | None | No | SQL view name | The view's `object_key` column lists the files visitors may download. Each download checks current visibility. |
 | storage.public_mounts[].cache | Enum | Revalidate | No | NoStore, Revalidate, Immutable | Uses the same cache semantics as static mounts. |
 | storage.uploads | List&lt;Upload&gt; | No upload endpoints | No | Upload endpoint objects | Upload paths live under `/api` and cannot collide with resource route segments or the built-in `/api/auth` namespace. |
 | storage.uploads[].name | String | None | Yes | Upload endpoint name | Used for docs/OpenAPI metadata and must be unique. |
@@ -690,6 +691,7 @@ configurable only by explicit Rust consumers, not through EON.
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
+| security.rate_limits.create.&lt;resource&gt; | RateLimitRule | Unlimited | No | Map with positive `requests` and `window_seconds` | Use the resource's collection name. Each attempted create uses the signed-in account's quota. Anonymous requests use the client address. |
 | security.rate_limits.login.requests | u32 | None | Required when `security.rate_limits.login` is set | Positive integer | Maximum requests allowed per window. |
 | security.rate_limits.login.window_seconds | u64 | None | Required when `security.rate_limits.login` is set | Positive integer | Sliding window length in seconds. |
 | security.rate_limits.register.requests | u32 | None | Required when `security.rate_limits.register` is set | Positive integer | Maximum requests allowed per window. |
@@ -790,6 +792,7 @@ Cookie-session auth is opt-in. Once the block exists, defaults are filled for an
 
 | Path | Type / Shape | Default | Required | Accepted Values | Notes |
 | --- | --- | --- | --- | --- | --- |
+| security.auth.session_cookie.cookie_only | Bool | false | No | true or false | With this enabled the session cookie carries the access token and the login JSON contains only the CSRF token. |
 | security.auth.session_cookie.name | String | vsr_session | No | Cookie name | Cannot be empty. `__Host-` prefixed names require `secure = true` and `path = "/"`. |
 | security.auth.session_cookie.csrf_cookie_name | String | vsr_csrf | No | Cookie name | Must differ from `name`. `__Host-` prefix has the same constraints as the main cookie. |
 | security.auth.session_cookie.csrf_header_name | String | x-csrf-token | No | HTTP header name | Used for CSRF validation on non-safe HTTP methods. |

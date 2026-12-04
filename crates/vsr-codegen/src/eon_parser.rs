@@ -133,6 +133,11 @@ fn load_service_document(path: &Path, span: Span) -> syn::Result<LoadedService> 
     let mixins = build_mixins(document.mixins)?;
     let resources = expand_resource_mixins(document.resources, &mixins)?;
     let mut resources = build_resources_with_enums(document.db, resources, enums.as_slice())?;
+    for api_name in security.rate_limits.create.keys() {
+        if !resources.iter().any(|resource| resource.api_name() == api_name) {
+            return Err(syn::Error::new(span, format!("unknown resource API name in security.rate_limits.create: {api_name}")));
+        }
+    }
     if resources.is_empty() {
         return Err(syn::Error::new(
             span,

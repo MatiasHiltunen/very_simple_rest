@@ -539,6 +539,66 @@ export async function listSolveByChallenges(client, params) {
   });
 }
 
+export async function listPublicChallenge(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/ctf_public_challenge",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function createPublicChallenge(client, params) {
+  return client.request({
+    method: "POST",
+    path: "/ctf_public_challenge",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function countPublicChallenge(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/ctf_public_challenge/count",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function getPublicChallenge(client, params) {
+  return client.request({
+    method: "GET",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function updatePublicChallenge(client, params) {
+  return client.request({
+    method: "PUT",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function deletePublicChallenge(client, params) {
+  return client.request({
+    method: "DELETE",
+    path: interpolatePath("/ctf_public_challenge/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export async function listEventRegistration(client, params = {}) {
   return client.request({
     method: "GET",
@@ -761,6 +821,66 @@ export async function deleteSolve(client, params) {
   return client.request({
     method: "DELETE",
     path: interpolatePath("/solves/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function listStarterPack(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/starter-packs",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function createStarterPack(client, params) {
+  return client.request({
+    method: "POST",
+    path: "/starter-packs",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function countStarterPack(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/starter-packs/count",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function getStarterPack(client, params) {
+  return client.request({
+    method: "GET",
+    path: interpolatePath("/starter-packs/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function updateStarterPack(client, params) {
+  return client.request({
+    method: "PUT",
+    path: interpolatePath("/starter-packs/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function deleteStarterPack(client, params) {
+  return client.request({
+    method: "DELETE",
+    path: interpolatePath("/starter-packs/{id}", params.path),
     ...r(params),
     requiresBearerAuth: true,
   });

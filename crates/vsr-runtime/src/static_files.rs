@@ -122,6 +122,12 @@ async fn serve_static_request(
 }
 
 fn resolve_mount_base_dir(mount: StaticMount) -> Option<PathBuf> {
+    if mount.resolved_dir.is_empty() {
+        let exe = env::current_exe().ok()?;
+        return resolve_bundle_mount_dir(&exe, mount)
+            .or_else(|| resolve_existing_dir(&exe.parent()?.join(mount.source_dir)))
+            .or_else(|| resolve_existing_dir(Path::new(mount.source_dir)));
+    }
     resolve_existing_dir(Path::new(mount.resolved_dir))
         .or_else(|| {
             let executable = env::current_exe().ok()?;

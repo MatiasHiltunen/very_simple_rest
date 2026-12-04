@@ -764,6 +764,7 @@ mod tests {
         let outside = temp_root("metadata_symlink_outside");
         let store = LocalFsStorage::new(&root).expect("should init");
         fs::create_dir_all(&outside).expect("outside dir should be created");
+        fs::rename(root.join(".vsr-meta"), root.join("original-metadata")).unwrap();
         symlink(&outside, root.join(".vsr-meta")).expect("symlink should be created");
         let key = storage_key("docs/readme.txt");
 

@@ -26,6 +26,8 @@ pub enum SessionSameSite {
 /// Trusted server configuration. No domain attribute is emitted.
 #[derive(Clone)]
 pub struct SessionCookiePolicy {
+    /// Omit the bearer token from the JSON login response.
+    pub cookie_only: bool,
     /// Names used by the existing request authentication/CSRF policy.
     pub request: CookiePolicy,
     /// Absolute cookie scope, identical for issuance and deletion.
@@ -41,6 +43,7 @@ impl SessionCookiePolicy {
     /// Apply this to programmatic configuration as well as parsed configuration.
     pub fn validate(&self) -> Result<(), AccountError> {
         let settings = super::settings::SessionCookieSettings {
+            cookie_only: self.cookie_only,
             name: self.request.session_name.clone(),
             csrf_cookie_name: self.request.csrf_cookie_name.clone(),
             csrf_header_name: self.request.csrf_header_name.clone(),
@@ -61,13 +64,13 @@ impl SessionCookiePolicy {
             SessionSameSite::None => SameSite::None,
             SessionSameSite::Strict => SameSite::Strict,
         };
-        Cookie::build(name, value)
+        Cookie::build((name, value))
             .path(&self.path)
             .http_only(http_only)
             .secure(self.secure)
             .same_site(same_site)
             .max_age(Duration::seconds(age))
-            .finish()
+            .build()
             .to_string()
     }
 
@@ -140,9 +143,12 @@ impl SessionPresentation {
             let mut bytes = [0; 32];
             fill(&mut bytes)?;
             let csrf = hex::encode(bytes);
-            response = ResponseEnvelope::json(serde_json::json!({
-                "token": token, "csrf_token": csrf,
-            }));
+            let body = if policy.cookie_only {
+                serde_json::json!({"csrf_token": csrf})
+            } else {
+                serde_json::json!({"token": token, "csrf_token": csrf})
+            };
+            response = ResponseEnvelope::json(body);
             policy.append_cookies(&mut response, token, &csrf, ttl_seconds)?;
         }
         no_store(response)

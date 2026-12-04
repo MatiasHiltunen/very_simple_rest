@@ -219,7 +219,8 @@ pub(super) fn resource_impl_tokens(
     } else {
         quote!()
     };
-    let public_read_user_arg = if has_read_augmentations {
+    let needs_read_identity = has_read_augmentations || (resource.policies.admin_bypass && resource.policies.has_read_filters());
+    let public_read_user_arg = if needs_read_identity {
         quote!(maybe_user: Option<#runtime_crate::core::auth::UserContext>,)
     } else {
         quote!()
@@ -229,6 +230,8 @@ pub(super) fn resource_impl_tokens(
             let is_authenticated = maybe_user.is_some();
             let user = maybe_user.unwrap_or_else(Self::anonymous_user_context);
         }
+    } else if needs_read_identity {
+        quote!(let user = maybe_user.unwrap_or_else(Self::anonymous_user_context);)
     } else {
         quote!(let user = Self::anonymous_user_context();)
     };
@@ -2816,10 +2819,11 @@ pub(super) fn resource_impl_tokens(
         quote! {
             async fn count(
                 query: web::Query<#list_query_ty>,
+                #public_read_user_arg
                 db: web::Data<DbPool>,
             ) -> impl Responder {
                 let query = query.into_inner();
-                let user = Self::anonymous_user_context();
+                #public_read_user_setup
                 let plan = match Self::build_list_plan(&query, &user, None) {
                     Ok(parts) => parts,
                     Err(response) => return response,
@@ -3535,6 +3539,9 @@ pub(super) fn resource_impl_tokens(
                 #create_user_setup
                 let _ = (&req, &item, &user, &db, is_authenticated);
                 #create_check
+                if let Some(response) = #runtime_crate::core::security::admit_create(&req, #resource_api_name, is_authenticated.then_some(user.id)).await {
+                    return response;
+                }
                 #create_payload_binding
                 #(#create_normalization)*
                 #create_garde_validation

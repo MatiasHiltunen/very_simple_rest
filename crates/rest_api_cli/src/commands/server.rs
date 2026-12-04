@@ -430,14 +430,41 @@ fn emit_server_project_inner(
             &auth_management_migration_sql(auth_backend(backend)),
         )?;
     }
-    write_file_if_changed(
-        &output_dir.join(if include_builtin_auth {
-            "migrations/0002_service.sql"
-        } else {
-            "migrations/0001_service.sql"
-        }),
-        &migration_sql,
-    )?;
+    let authored = input.parent().unwrap_or_else(|| Path::new(".")).join("migrations");
+    let generated_dir = output_dir.join("migrations");
+    let mut migration_names = std::collections::BTreeSet::new();
+    if authored.is_dir() {
+        for entry in fs::read_dir(authored).map_err(Error::Io)? {
+            let entry = entry.map_err(Error::Io)?;
+            if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sql")
+                && entry.file_type().map_err(Error::Io)?.is_file()
+            {
+                let contents = fs::read_to_string(entry.path()).map_err(Error::Io)?;
+                let target = generated_dir.join(entry.file_name());
+                if target.exists() && fs::read_to_string(&target).map_err(Error::Io)? != contents {
+                    return Err(Error::Config(format!("migration {} differs in the existing build directory; use a fresh build directory", target.display())));
+                }
+                write_file_if_changed(&target, &contents)?;
+                migration_names.insert(entry.file_name());
+            }
+        }
+    }
+    if migration_names.is_empty() {
+        let name = if include_builtin_auth { "0002_service.sql" } else { "0001_service.sql" };
+        write_file_if_changed(&generated_dir.join(name), &migration_sql)?;
+        migration_names.insert(name.into());
+    }
+    if include_builtin_auth {
+        migration_names.extend(["0000_auth.sql".into(), "0001_auth_management.sql".into()]);
+    }
+    for entry in fs::read_dir(&generated_dir).map_err(Error::Io)? {
+        let entry = entry.map_err(Error::Io)?;
+        if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sql")
+            && !migration_names.contains(&entry.file_name())
+        {
+            return Err(Error::Config(format!("unexpected cached migration {}; use a fresh build directory", entry.path().display())));
+        }
+    }
 
     Ok(EmittedProject {
         project_dir: output_dir.to_path_buf(),
@@ -1318,9 +1345,9 @@ fn render_cargo_toml(
     let dependency = render_runtime_dependency(service, backend)?;
     let vsr_runtime_dependency = render_vsr_runtime_dependency(service)?;
     let actix_web_dependency = if service.tls.is_enabled() {
-        "actix-web = { version = \"4\", features = [\"rustls-0_23\"] }"
+        "actix-web = { version = \"4.21\", default-features = false, features = [\"macros\", \"rustls-0_23\"] }"
     } else {
-        "actix-web = \"4\""
+        "actix-web = { version = \"4.21\", default-features = false, features = [\"macros\"] }"
     };
     let release_profile = render_release_profile_toml(service);
     Ok(format!(
@@ -1470,13 +1497,15 @@ fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth
     } else {
         ""
     };
-    let auth_rate_limit_setup = if include_builtin_auth {
+    let has_create_limits = !service.security.rate_limits.create.is_empty();
+    let create_limit_data = if has_create_limits { ".app_data(auth_rate_limiter.clone())" } else { "" };
+    let auth_rate_limit_setup = if include_builtin_auth || has_create_limits {
         "    let auth_rate_limiter = web::Data::new(very_simple_rest::core::auth::AuthRateLimiter::default());\n"
     } else {
         ""
     };
     let public_auth_html_config = if include_builtin_auth {
-        "            .configure(|cfg| very_simple_rest::core::auth::register_builtin_auth_html_pages(cfg, api_security.auth.clone()))\n"
+        "            .configure(|cfg| very_simple_rest::core::auth::register_builtin_auth_html_pages_at(cfg, api_security.auth.clone(), \"/api/auth\"))\n"
     } else {
         ""
     };
@@ -1651,7 +1680,8 @@ async fn main() -> std::io::Result<()> {{
         let anon_client_middleware = anon_client_middleware.clone();
         App::new()
             .app_data(web::Data::new(server_pool.clone()))
-            .wrap(Logger::default())
+            {create_limit_data}
+            .wrap(Logger::new("%a %U %s %b %T"))
             .wrap_fn(|req, service| {{
                 let method = req.method().as_str().to_owned();
                 let route = req
@@ -1696,9 +1726,17 @@ async fn main() -> std::io::Result<()> {{
 }
 
 fn render_generated_module(service: &ServiceSpec, include_path: &str) -> Result<String> {
+    // A standalone artifact must not read assets or write uploads in its build checkout.
+    let mut service = service.clone();
+    for mount in &mut service.static_mounts {
+        mount.resolved_dir.clear();
+    }
+    for backend in &mut service.storage.backends {
+        backend.resolved_root_dir.clone_from(&backend.root_dir);
+    }
     let runtime_crate = parse_str("very_simple_rest")
         .map_err(|error| Error::Unknown(format!("invalid runtime crate path: {error}")))?;
-    let tokens = compiler::expand_service(service, runtime_crate, include_path)
+    let tokens = compiler::expand_service(&service, runtime_crate, include_path)
         .map_err(|error| Error::Config(format!("failed to expand service module: {error}")))?;
     let parsed = parse2::<syn::File>(tokens).map_err(|error| {
         Error::Unknown(format!(
@@ -3331,7 +3369,7 @@ resources: [
 
         let cargo_toml = read_to_string(&root.join("Cargo.toml"));
         assert!(
-            cargo_toml.contains("actix-web = { version = \"4\", features = [\"rustls-0_23\"] }")
+            cargo_toml.contains("actix-web = { version = \"4.21\", default-features = false, features = [\"macros\", \"rustls-0_23\"] }")
         );
         assert!(cargo_toml.contains("vsr-runtime = {"));
         assert!(cargo_toml.contains("default-features = false, features = [\"tls\"]"));
@@ -3862,13 +3900,13 @@ resources: [
         let captured = wait_for_capture_count(&capture_dir, 2, Duration::from_secs(10));
         let reset_capture = captured
             .iter()
-            .find(|path| url_from_capture(path).contains("/password-reset?token="))
+            .find(|path| url_from_capture(path).contains("/password-reset#token="))
             .expect("reset email should be captured");
         let reset_token = token_from_capture(reset_capture);
         let reset_url = url_from_capture(reset_capture);
         let reset_path_and_query = path_and_query_from_url(&reset_url);
         assert!(
-            reset_path_and_query.starts_with("/api/auth/password-reset?token="),
+            reset_path_and_query.starts_with("/api/auth/password-reset#token="),
             "unexpected reset link path: {reset_path_and_query}"
         );
 

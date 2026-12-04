@@ -28,9 +28,8 @@ impl Mailer for Mailbox {
 }
 
 fn raw(message: &MailMessage) -> String {
-    url::Url::parse(message.text_body.split("\n\n").nth(1).unwrap())
-        .unwrap()
-        .query_pairs()
+    let url = url::Url::parse(message.text_body.split("\n\n").nth(1).unwrap()).unwrap();
+    url::form_urlencoded::parse(url.fragment().or(url.query()).unwrap().as_bytes())
         .find(|(key, _)| key == "token")
         .unwrap()
         .1

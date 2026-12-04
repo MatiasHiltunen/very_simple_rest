@@ -17,20 +17,17 @@ pub(crate) fn render_message_page(title: &str, headline: &str, detail: &str) -> 
         ))
 }
 
-pub(crate) fn render_password_reset_page(auth_base: &str, token: Option<&str>) -> String {
-    let body = if let Some(token) = token.filter(|token| !token.trim().is_empty()) {
-        format!(
-            "<section class=\"panel\"><h2>Choose A New Password</h2><form id=\"reset-form\"><input type=\"hidden\" id=\"reset-token\" value=\"{}\"><label>New password</label><input id=\"new-password\" type=\"password\" autocomplete=\"new-password\" required><button type=\"submit\">Reset password</button></form><p id=\"reset-result\" class=\"muted\"></p></section>",
-            escape_html(token),
-        )
-    } else {
-        "<section class=\"panel\"><h2>Request Password Reset</h2><form id=\"reset-request-form\"><label>Email address</label><input id=\"reset-email\" type=\"email\" autocomplete=\"email\" required><button type=\"submit\">Send reset link</button></form><p id=\"reset-result\" class=\"muted\"></p></section>".to_owned()
-    };
+pub(crate) fn render_password_reset_page(auth_base: &str, script_only: bool) -> String {
+    let body = r#"<section class="panel">
+        <form id="reset-request-form"><h2>Request Password Reset</h2><label>Email address</label><input id="reset-email" type="email" autocomplete="email" required><button type="submit">Send reset link</button></form>
+        <form id="reset-form" hidden><h2>Choose A New Password</h2><label>New password</label><input id="new-password" type="password" autocomplete="new-password" required><button type="submit">Reset password</button></form>
+        <p id="reset-result" class="muted"></p></section>"#;
     let script = format!(
         "const authBase = {auth_base:?};\n\
-         const token = document.getElementById('reset-token');\n\
+         const token = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token');\n\
+         if (token) {{ history.replaceState(null, '', location.pathname); document.getElementById('reset-request-form').hidden = true; document.getElementById('reset-form').hidden = false; }}\n\
          async function submitJson(path, payload) {{\n\
-             const response = await fetch(`${{authBase}}/${{path}}`, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify(payload), credentials: 'include' }});\n\
+             const response = await fetch(`${{authBase}}/${{path}}`, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json', 'x-vsr-anon-key': 'vsr-default-anon-client-key' }}, body: JSON.stringify(payload), credentials: 'include' }});\n\
              if (response.ok) return {{ ok: true }};\n\
              let detail = 'Request failed';\n\
              try {{ const body = await response.json(); detail = body.message || detail; }} catch {{}}\n\
@@ -46,15 +43,16 @@ pub(crate) fn render_password_reset_page(auth_base: &str, token: Option<&str>) -
          document.getElementById('reset-form')?.addEventListener('submit', async (event) => {{\n\
              event.preventDefault();\n\
              const newPassword = document.getElementById('new-password').value;\n\
-             const outcome = await submitJson('password-reset/confirm', {{ token: token.value, new_password: newPassword }});\n\
+             const outcome = await submitJson('password-reset/confirm', {{ token, new_password: newPassword }});\n\
              result.textContent = outcome.ok ? 'Password updated. Return to the app and sign in.' : outcome.detail;\n\
          }});"
     );
+    if script_only { return script; }
     render_shell(
         "Password Reset",
         "Built-in account recovery",
-        &body,
-        &script,
+        body,
+        PAGE_SCRIPT,
     )
 }
 
@@ -63,6 +61,7 @@ pub(crate) fn render_account_portal_page(
     auth_base: &str,
     csrf_cookie_name: &str,
     csrf_header_name: &str,
+    script_only: bool,
 ) -> String {
     let body = r#"
         <section class="panel wide">
@@ -153,6 +152,7 @@ async function responseMessage(response, fallback = 'Request failed') {
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
+  headers.set('x-vsr-anon-key', 'vsr-default-anon-client-key');
   const token = bearerToken();
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -248,7 +248,8 @@ refreshAccount(false).catch((error) => {
         .replace("__AUTH_BASE__", &format!("{auth_base:?}"))
         .replace("__CSRF_COOKIE_NAME__", &format!("{csrf_cookie_name:?}"))
         .replace("__CSRF_HEADER_NAME__", &format!("{csrf_header_name:?}"));
-    render_shell(title, "Built-in account management", body, &script)
+    if script_only { return script; }
+    render_shell(title, "Built-in account management", body, PAGE_SCRIPT)
 }
 
 pub(crate) fn render_admin_dashboard_page(
@@ -256,6 +257,7 @@ pub(crate) fn render_admin_dashboard_page(
     auth_base: &str,
     csrf_cookie_name: &str,
     csrf_header_name: &str,
+    script_only: bool,
 ) -> String {
     let body = r#"
         <section class="panel wide">
@@ -366,6 +368,7 @@ async function responseMessage(response, fallback = 'Request failed') {
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
+  headers.set('x-vsr-anon-key', 'vsr-default-anon-client-key');
   const token = bearerToken();
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -576,12 +579,15 @@ Promise.all([loadCurrentAccount(), loadUsers()]).catch((error) => {
         .replace("__AUTH_BASE__", &format!("{auth_base:?}"))
         .replace("__CSRF_COOKIE_NAME__", &format!("{csrf_cookie_name:?}"))
         .replace("__CSRF_HEADER_NAME__", &format!("{csrf_header_name:?}"));
-    render_shell(title, "Built-in admin account management", body, &script)
+    if script_only { return script; }
+    render_shell(title, "Built-in admin account management", body, PAGE_SCRIPT)
 }
+
+const PAGE_SCRIPT: &str = r#"<script src="?vsr-script"></script>"#;
 
 pub(crate) fn render_shell(title: &str, subtitle: &str, body: &str, script: &str) -> String {
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{}</title><style>:root{{--bg:#f3f5f8;--surface:#ffffff;--surface-soft:#f7f9fc;--ink:#15202b;--muted:#5b6774;--border:#d9e1ea;--accent:#1d4ed8;--accent-strong:#163fbc;--accent-soft:rgba(29,78,216,.1);--danger:#b42318;--danger-soft:rgba(180,35,24,.08);--success-soft:rgba(22,163,74,.1);--warning-soft:rgba(217,119,6,.12);--shadow:0 28px 80px rgba(15,23,42,.08);}}*{{box-sizing:border-box}}body{{margin:0;font-family:"SF Pro Text","Segoe UI",ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:linear-gradient(180deg,#f9fbfd 0%,var(--bg) 100%);min-height:100vh}}body::before{{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at top left,rgba(29,78,216,.08),transparent 34%),radial-gradient(circle at top right,rgba(15,23,42,.06),transparent 28%)}}main{{position:relative;max-width:1180px;margin:0 auto;padding:40px 20px 64px}}header.hero{{display:grid;gap:10px;margin-bottom:24px}}header.hero h1{{margin:0;font-size:clamp(2.25rem,5vw,3.8rem);letter-spacing:-0.05em;font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",ui-serif,serif}}header.hero p{{margin:0;color:var(--muted);max-width:62ch;line-height:1.65}}.kicker{{margin:0;color:var(--accent);font-size:.82rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}}.wide{{grid-column:1 / -1}}section.panel{{background:linear-gradient(180deg,var(--surface),var(--surface-soft));border:1px solid var(--border);border-radius:28px;padding:24px;box-shadow:var(--shadow)}}section.panel h2{{margin:0 0 8px;font-size:1.45rem;letter-spacing:-.03em}}.section-head{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}}label{{display:grid;gap:6px;font-size:.92rem;font-weight:600}}input,select,textarea,button{{font:inherit}}input,select,textarea{{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--border);background:#fff;color:var(--ink)}}textarea{{min-height:132px;resize:vertical}}button{{padding:12px 16px;border:none;border-radius:999px;background:linear-gradient(135deg,var(--accent),var(--accent-strong));color:#fff;font-weight:700;cursor:pointer;box-shadow:0 12px 28px rgba(29,78,216,.22)}}button.secondary{{background:#e8eefc;color:var(--accent-strong);box-shadow:none}}button.danger{{background:linear-gradient(135deg,#d13a2e,var(--danger));box-shadow:0 12px 28px rgba(180,35,24,.18)}}button:disabled{{opacity:.55;cursor:not-allowed;box-shadow:none}}button:hover:not(:disabled){{transform:translateY(-1px)}}form{{display:grid;gap:14px}}pre{{margin:0;padding:14px 16px;border-radius:18px;background:#0f172a;color:#e2e8f0;overflow:auto;min-height:120px}}.muted{{color:var(--muted)}}.toolbar{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:14px;align-items:end}}.wide-field{{grid-column:auto}}.actions{{display:flex;gap:10px;flex-wrap:wrap;align-items:center}}.summary-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0}}.summary-grid.compact{{margin:12px 0 0}}.stat{{padding:16px;border:1px solid var(--border);border-radius:20px;background:#fff}}.stat-label{{display:block;margin-bottom:8px;color:var(--muted);font-size:.88rem}}.badge{{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-size:.82rem;font-weight:700}}.badge.success{{background:var(--success-soft);color:#166534}}.badge.warning{{background:var(--warning-soft);color:#9a5b00}}.status-note{{margin:0;padding:14px 16px;border-radius:18px;border:1px solid var(--border);background:#fff}}.status-note.info{{background:#eef4ff;border-color:#d3e1ff;color:#173f8a}}.status-note.success{{background:#ecfdf3;border-color:#b7ebca;color:#166534}}.status-note.error{{background:#fff1f2;border-color:#fecdd3;color:#9f1239}}.user-list{{display:grid;gap:14px}}.user-card{{border:1px solid var(--border);border-radius:22px;padding:18px;background:#fff}}.card-head{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:8px}}.inline-form{{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;margin-top:12px}}.text-link{{color:var(--accent-strong);font-weight:600;text-decoration:none}}summary{{cursor:pointer;color:var(--muted);font-weight:600}}details pre{{margin-top:10px;min-height:0}}@media (max-width:800px){{main{{padding:28px 16px 48px}}.toolbar{{grid-template-columns:1fr}}.section-head{{flex-direction:column}}.card-head{{flex-direction:column;align-items:flex-start}}}}</style></head><body><main><header class="hero"><p class="kicker">Built-in Auth</p><h1>{}</h1><p>{}</p></header><div class="grid">{}</div></main><script>{}</script></body></html>"#,
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{}</title><style>[hidden]{{display:none!important}}:root{{--bg:#f3f5f8;--surface:#ffffff;--surface-soft:#f7f9fc;--ink:#15202b;--muted:#5b6774;--border:#d9e1ea;--accent:#1d4ed8;--accent-strong:#163fbc;--accent-soft:rgba(29,78,216,.1);--danger:#b42318;--danger-soft:rgba(180,35,24,.08);--success-soft:rgba(22,163,74,.1);--warning-soft:rgba(217,119,6,.12);--shadow:0 28px 80px rgba(15,23,42,.08);}}*{{box-sizing:border-box}}body{{margin:0;font-family:"SF Pro Text","Segoe UI",ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:linear-gradient(180deg,#f9fbfd 0%,var(--bg) 100%);min-height:100vh}}body::before{{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at top left,rgba(29,78,216,.08),transparent 34%),radial-gradient(circle at top right,rgba(15,23,42,.06),transparent 28%)}}main{{position:relative;max-width:1180px;margin:0 auto;padding:40px 20px 64px}}header.hero{{display:grid;gap:10px;margin-bottom:24px}}header.hero h1{{margin:0;font-size:clamp(2.25rem,5vw,3.8rem);letter-spacing:-0.05em;font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",ui-serif,serif}}header.hero p{{margin:0;color:var(--muted);max-width:62ch;line-height:1.65}}.kicker{{margin:0;color:var(--accent);font-size:.82rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}}.wide{{grid-column:1 / -1}}section.panel{{background:linear-gradient(180deg,var(--surface),var(--surface-soft));border:1px solid var(--border);border-radius:28px;padding:24px;box-shadow:var(--shadow)}}section.panel h2{{margin:0 0 8px;font-size:1.45rem;letter-spacing:-.03em}}.section-head{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}}label{{display:grid;gap:6px;font-size:.92rem;font-weight:600}}input,select,textarea,button{{font:inherit}}input,select,textarea{{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--border);background:#fff;color:var(--ink)}}textarea{{min-height:132px;resize:vertical}}button{{padding:12px 16px;border:none;border-radius:999px;background:linear-gradient(135deg,var(--accent),var(--accent-strong));color:#fff;font-weight:700;cursor:pointer;box-shadow:0 12px 28px rgba(29,78,216,.22)}}button.secondary{{background:#e8eefc;color:var(--accent-strong);box-shadow:none}}button.danger{{background:linear-gradient(135deg,#d13a2e,var(--danger));box-shadow:0 12px 28px rgba(180,35,24,.18)}}button:disabled{{opacity:.55;cursor:not-allowed;box-shadow:none}}button:hover:not(:disabled){{transform:translateY(-1px)}}form{{display:grid;gap:14px}}pre{{margin:0;padding:14px 16px;border-radius:18px;background:#0f172a;color:#e2e8f0;overflow:auto;min-height:120px}}.muted{{color:var(--muted)}}.toolbar{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:14px;align-items:end}}.wide-field{{grid-column:auto}}.actions{{display:flex;gap:10px;flex-wrap:wrap;align-items:center}}.summary-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0}}.summary-grid.compact{{margin:12px 0 0}}.stat{{padding:16px;border:1px solid var(--border);border-radius:20px;background:#fff}}.stat-label{{display:block;margin-bottom:8px;color:var(--muted);font-size:.88rem}}.badge{{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-size:.82rem;font-weight:700}}.badge.success{{background:var(--success-soft);color:#166534}}.badge.warning{{background:var(--warning-soft);color:#9a5b00}}.status-note{{margin:0;padding:14px 16px;border-radius:18px;border:1px solid var(--border);background:#fff}}.status-note.info{{background:#eef4ff;border-color:#d3e1ff;color:#173f8a}}.status-note.success{{background:#ecfdf3;border-color:#b7ebca;color:#166534}}.status-note.error{{background:#fff1f2;border-color:#fecdd3;color:#9f1239}}.user-list{{display:grid;gap:14px}}.user-card{{border:1px solid var(--border);border-radius:22px;padding:18px;background:#fff}}.card-head{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:8px}}.inline-form{{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;margin-top:12px}}.text-link{{color:var(--accent-strong);font-weight:600;text-decoration:none}}summary{{cursor:pointer;color:var(--muted);font-weight:600}}details pre{{margin-top:10px;min-height:0}}@media (max-width:800px){{main{{padding:28px 16px 48px}}.toolbar{{grid-template-columns:1fr}}.section-head{{flex-direction:column}}.card-head{{flex-direction:column;align-items:flex-start}}}}</style></head><body><main><header class="hero"><p class="kicker">Built-in Auth</p><h1>{}</h1><p>{}</p></header><div class="grid">{}</div></main>{}</body></html>"#,
         escape_html(title),
         escape_html(title),
         escape_html(subtitle),

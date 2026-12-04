@@ -1,5 +1,15 @@
 import { defineService } from "../../packages/vsr/src/index.js";
 
+const publishedChallenge = (rowField: string) => ({
+  exists: { resource: "PublicChallenge", where: [{ field: "id", equals_field: rowField }] },
+});
+const visibleEvent = (rowField: string) => ({
+  exists: { resource: "Event", where: [
+    { field: "id", equals_field: rowField },
+    { not: { field: "status", equals: "draft" } },
+  ] },
+});
+
 /**
  * FlagForge CTF Platform — Declarative VSR Backend Contract (TypeScript Config)
  *
@@ -68,7 +78,8 @@ export default defineService({
       {
         mount: "/challenge-files",
         backend: "challenge_files",
-        cache: "Revalidate",
+        public_keys_view: "ctf_public_file_keys",
+        cache: "NoStore",
       },
     ],
     uploads: [
@@ -84,6 +95,7 @@ export default defineService({
     ],
   },
   security: {
+    trusted_proxies: { proxies: ["127.0.0.1"] },
     requests: {
       json_max_bytes: 1_048_576,
     },
@@ -96,6 +108,7 @@ export default defineService({
       max_age_seconds: 86400,
     },
     rate_limits: {
+      create: { solves: { requests: 12, window_seconds: 60 } },
       login: {
         requests: 20,
         window_seconds: 300,
@@ -107,16 +120,22 @@ export default defineService({
     },
     headers: {
       frame_options: "Deny",
+      hsts: { max_age_seconds: 31_536_000, include_subdomains: false },
       content_type_options: true,
       referrer_policy: "StrictOriginWhenCrossOrigin",
       content_security_policy:
-        "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; connect-src 'self'",
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css; script-src 'self' 'sha256-TFU7xJqRTE5/PB6AznDGAQF3R4s7XE9sOdB3Cs7JTIM=' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js; worker-src 'self'; font-src 'self' data:; connect-src 'self'",
       permissions_policy: "camera=(), microphone=(), geolocation=()",
     },
     auth: {
       issuer: "flagforge_ctf",
       audience: "flagforge_ctf_players",
       access_token_ttl_seconds: 7200,
+      session_cookie: {
+        cookie_only: true,
+        name: "__Host-flagforge_session", csrf_cookie_name: "__Host-flagforge_csrf",
+        path: "/", secure: true, same_site: "Strict",
+      },
       require_email_verification: false,
       portal: {
         path: "/account",
@@ -144,9 +163,22 @@ export default defineService({
     },
   },
   resources: {
+    StarterPack: {
+      table: "ctf_starter_pack",
+      api_name: "starter-packs",
+      roles: { read: "admin", create: "admin", update: "admin", delete: "admin" },
+      fields: { id: { type: "I64", id: true }, payload: { type: "String" } },
+    },
+    // Read-only SQLite view installed by the competition integrity migration.
+    PublicChallenge: {
+      table: "ctf_public_challenge",
+      roles: { read: "admin", create: "admin", update: "admin", delete: "admin" },
+      fields: { id: { type: "I64", id: true }, event_id: { type: "I64" } },
+    },
     Event: {
       table: "ctf_event",
       api_name: "events",
+      policies: { read: visibleEvent("id") },
       use: ["Timestamps"],
       access: {
         read: "public",
@@ -325,6 +357,7 @@ export default defineService({
     Challenge: {
       table: "ctf_challenge",
       api_name: "challenges",
+      policies: { read: publishedChallenge("id") },
       use: ["Timestamps"],
       access: {
         read: "public",
@@ -574,6 +607,7 @@ export default defineService({
     ChallengeFile: {
       table: "ctf_challenge_file",
       api_name: "challenge-files",
+      policies: { read: publishedChallenge("challenge_id") },
       use: ["Timestamps"],
       access: {
         read: "public",
@@ -644,6 +678,7 @@ export default defineService({
     ChallengeHint: {
       table: "ctf_challenge_hint",
       api_name: "challenge-hints",
+      policies: { read: publishedChallenge("challenge_id") },
       use: ["Timestamps"],
       access: {
         read: "public",
@@ -697,7 +732,13 @@ export default defineService({
       },
       policies: {
         admin_bypass: true,
-        create: "captain_user_id=user.id",
+        create: {
+          assign: ["captain_user_id=user.id"],
+          require: { all_of: [
+            { field: "member_count", equals: 0 },
+            { field: "total_solves", equals: 0 },
+          ] },
+        },
         update: "captain_user_id=user.id",
         delete: "captain_user_id=user.id",
       },
@@ -773,6 +814,8 @@ export default defineService({
       },
       indexes: [
         { fields: ["captain_user_id"], unique: false },
+        { fields: ["total_solves"], unique: false },
+        { fields: ["member_count"], unique: false },
       ],
       fields: {
         id: { type: "I64", id: true, generated: "AutoIncrement" },
@@ -885,6 +928,7 @@ export default defineService({
       },
       roles: {
         create: "user",
+        update: "admin",
         delete: "user",
       },
       policies: {
@@ -994,6 +1038,7 @@ export default defineService({
       },
       roles: {
         create: "user",
+        update: "admin",
         delete: "user",
       },
       policies: {
@@ -1079,6 +1124,7 @@ export default defineService({
       },
       roles: {
         create: "user",
+        update: "admin",
         delete: "admin",
       },
       policies: {
@@ -1233,6 +1279,7 @@ export default defineService({
     Announcement: {
       table: "ctf_announcement",
       api_name: "announcements",
+      policies: { read: visibleEvent("event_id") },
       use: ["Timestamps"],
       access: {
         read: "public",

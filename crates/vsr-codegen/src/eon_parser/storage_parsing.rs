@@ -148,7 +148,14 @@ pub(super) fn parse_storage_document(
             ));
         }
 
+        if let Some(view) = &mount.public_keys_view
+            && (view.is_empty() || view.starts_with(|c: char| c.is_ascii_digit())
+                || !view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        {
+            return Err(syn::Error::new(Span::call_site(), "public_keys_view must be a SQL identifier"));
+        }
         public_mounts.push(StoragePublicMount {
+            public_keys_view: mount.public_keys_view,
             mount_path,
             backend: backend.to_owned(),
             key_prefix: validate_storage_key_prefix(mount.prefix.as_deref())?,

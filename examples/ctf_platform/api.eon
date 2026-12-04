@@ -149,7 +149,28 @@ resources: [
 		]
 		name: "Announcement"
 		policies: {
-			admin_bypass: false
+			admin_bypass: true
+			read: {
+				exists: {
+					resource: "Event"
+					where: [
+						{
+							equals_field: "event_id"
+							field: "id"
+							is_not_null: false
+							is_null: false
+						}
+						{
+							not: {
+								equals: "draft"
+								field: "status"
+								is_not_null: false
+								is_null: false
+							}
+						}
+					]
+				}
+			}
 		}
 		roles: {
 			create: "admin"
@@ -537,7 +558,20 @@ resources: [
 		}
 		name: "Challenge"
 		policies: {
-			admin_bypass: false
+			admin_bypass: true
+			read: {
+				exists: {
+					resource: "PublicChallenge"
+					where: [
+						{
+							equals_field: "id"
+							field: "id"
+							is_not_null: false
+							is_null: false
+						}
+					]
+				}
+			}
 		}
 		roles: {
 			create: "admin"
@@ -687,7 +721,20 @@ resources: [
 		}
 		name: "ChallengeFile"
 		policies: {
-			admin_bypass: false
+			admin_bypass: true
+			read: {
+				exists: {
+					resource: "PublicChallenge"
+					where: [
+						{
+							equals_field: "challenge_id"
+							field: "id"
+							is_not_null: false
+							is_null: false
+						}
+					]
+				}
+			}
 		}
 		roles: {
 			create: "admin"
@@ -777,7 +824,20 @@ resources: [
 		]
 		name: "ChallengeHint"
 		policies: {
-			admin_bypass: false
+			admin_bypass: true
+			read: {
+				exists: {
+					resource: "PublicChallenge"
+					where: [
+						{
+							equals_field: "challenge_id"
+							field: "id"
+							is_not_null: false
+							is_null: false
+						}
+					]
+				}
+			}
 		}
 		roles: {
 			create: "admin"
@@ -1160,7 +1220,28 @@ resources: [
 		}
 		name: "Event"
 		policies: {
-			admin_bypass: false
+			admin_bypass: true
+			read: {
+				exists: {
+					resource: "Event"
+					where: [
+						{
+							equals_field: "id"
+							field: "id"
+							is_not_null: false
+							is_null: false
+						}
+						{
+							not: {
+								equals: "draft"
+								field: "status"
+								is_not_null: false
+								is_null: false
+							}
+						}
+					]
+				}
+			}
 		}
 		roles: {
 			create: "admin"
@@ -1309,9 +1390,41 @@ resources: [
 		roles: {
 			create: "user"
 			delete: "user"
+			update: "admin"
 		}
 		table: "ctf_event_registration"
 		use: ["Timestamps"]
+	}
+	{
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+		]
+		name: "PublicChallenge"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			read: "admin"
+			update: "admin"
+		}
+		table: "ctf_public_challenge"
 	}
 	{
 		access: {
@@ -1617,9 +1730,42 @@ resources: [
 		roles: {
 			create: "user"
 			delete: "admin"
+			update: "admin"
 		}
 		table: "ctf_solve"
 		use: ["Timestamps"]
+	}
+	{
+		api_name: "starter-packs"
+		fields: [
+			{
+				generated: "None"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "None"
+				id: false
+				name: "payload"
+				nullable: false
+				type: "String"
+				unique: false
+			}
+		]
+		name: "StarterPack"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			read: "admin"
+			update: "admin"
+		}
+		table: "ctf_starter_pack"
 	}
 	{
 		access: {
@@ -1837,6 +1983,14 @@ resources: [
 				fields: ["captain_user_id"]
 				unique: false
 			}
+			{
+				fields: ["total_solves"]
+				unique: false
+			}
+			{
+				fields: ["member_count"]
+				unique: false
+			}
 		]
 		list: {
 			default_limit: 50
@@ -1845,7 +1999,25 @@ resources: [
 		name: "Team"
 		policies: {
 			admin_bypass: true
-			create: "captain_user_id=user.id"
+			create: {
+				assign: ["captain_user_id=user.id"]
+				require: {
+					all_of: [
+						{
+							equals: 0
+							field: "member_count"
+							is_not_null: false
+							is_null: false
+						}
+						{
+							equals: 0
+							field: "total_solves"
+							is_not_null: false
+							is_null: false
+						}
+					]
+				}
+			}
 			delete: "captain_user_id=user.id"
 			update: "captain_user_id=user.id"
 		}
@@ -2159,6 +2331,7 @@ resources: [
 		roles: {
 			create: "user"
 			delete: "user"
+			update: "admin"
 		}
 		table: "ctf_team_member"
 		use: ["Timestamps"]
@@ -2184,6 +2357,14 @@ security: {
 			title: "FlagForge Account"
 		}
 		require_email_verification: false
+		session_cookie: {
+			cookie_only: true
+			csrf_cookie_name: "__Host-flagforge_csrf"
+			name: "__Host-flagforge_session"
+			path: "/"
+			same_site: "Strict"
+			secure: true
+		}
 	}
 	cors: {
 		allow_credentials: true
@@ -2202,13 +2383,23 @@ security: {
 		origins_env: "CORS_ALLOWED_ORIGINS"
 	}
 	headers: {
-		content_security_policy: "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; connect-src 'self'"
+		content_security_policy: "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css; script-src 'self' 'sha256-TFU7xJqRTE5/PB6AznDGAQF3R4s7XE9sOdB3Cs7JTIM=' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js; worker-src 'self'; font-src 'self' data:; connect-src 'self'"
 		content_type_options: true
 		frame_options: "Deny"
+		hsts: {
+			include_subdomains: false
+			max_age_seconds: 31536000
+		}
 		permissions_policy: "camera=(), microphone=(), geolocation=()"
 		referrer_policy: "StrictOriginWhenCrossOrigin"
 	}
 	rate_limits: {
+		create: {
+			solves: {
+				requests: 12
+				window_seconds: 60
+			}
+		}
 		login: {
 			requests: 20
 			window_seconds: 300
@@ -2220,6 +2411,9 @@ security: {
 	}
 	requests: {
 		json_max_bytes: 1048576
+	}
+	trusted_proxies: {
+		proxies: ["127.0.0.1"]
 	}
 }
 static: {
@@ -2243,8 +2437,9 @@ storage: {
 	public_mounts: [
 		{
 			backend: "challenge_files"
-			cache: "Revalidate"
+			cache: "NoStore"
 			mount: "/challenge-files"
+			public_keys_view: "ctf_public_file_keys"
 		}
 	]
 	uploads: [

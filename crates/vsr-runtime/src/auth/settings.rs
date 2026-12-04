@@ -194,6 +194,9 @@ pub enum SessionCookieSameSite {
 /// Authentication session cookie and CSRF settings.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SessionCookieSettings {
+    /// Deliver the bearer credential exclusively through the HttpOnly cookie.
+    #[serde(default)]
+    pub cookie_only: bool,
     /// Session cookie name.
     #[serde(default = "default_session_cookie_name")]
     pub name: String,
@@ -271,6 +274,7 @@ impl Default for SessionCookieSettings {
     fn default() -> Self {
         Self {
             name: default_session_cookie_name(),
+            cookie_only: false,
             csrf_cookie_name: default_session_csrf_cookie_name(),
             csrf_header_name: default_session_csrf_header_name(),
             path: default_session_cookie_path(),

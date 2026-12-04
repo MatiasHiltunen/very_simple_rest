@@ -294,9 +294,11 @@ export function downloadTextFile(filename, content, mime = "application/json;cha
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function csvCell(val) {
-  const s = String(val ?? "");
-  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+export function csvCell(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  const text = String(value ?? "");
+  const prefix = /^[\s\uFEFF]*[=+@＝＋－＠-]|^[\t\r\n]/u.test(text) ? "'" : "";
+  return `"${prefix}${text.replaceAll('"', '""')}"`;
 }
 
 export function exportScoreboardCsv(standings, scopeName = "global") {

@@ -55,6 +55,17 @@ pub fn auth_routes_with_settings(
 /// client middleware. Safe to call at the `App::configure` level.
 /// Mount `web::Data<DbPool>` at the same level so protected HTML pages can
 /// validate the account state associated with the token.
+pub(crate) struct AuthPageApiBase(pub &'static str);
+
+/// Register pages mounted separately from their authentication API.
+pub fn register_builtin_auth_html_pages_at(cfg: &mut web::ServiceConfig, settings: AuthSettings, auth_base: &'static str) {
+    cfg.app_data(AuthPageApiBase(auth_base));
+    // Email links and external script elements use ordinary browser GET navigation.
+    cfg.route(&format!("{auth_base}/password-reset"), web::get().to(password_reset_page));
+    cfg.route(&format!("{auth_base}/verify-email"), web::get().to(verify_email_page));
+    register_builtin_auth_html_pages(cfg, settings);
+}
+
 pub fn register_builtin_auth_html_pages(cfg: &mut web::ServiceConfig, settings: AuthSettings) {
     cfg.app_data(super::user::BuiltinAuth);
     let portal = settings.portal.clone();

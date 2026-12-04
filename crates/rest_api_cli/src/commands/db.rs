@@ -34,7 +34,7 @@ pub async fn connect_database(database_url: &str, config_path: Option<&Path>) ->
 
 /// Check database connection and schema
 pub async fn check_connection(database_url: &str, config_path: Option<&Path>) -> Result<()> {
-    println!("Connecting to database: {}", database_url);
+    println!("Connecting to {}", database_endpoint(database_url));
     let service = match config_path {
         Some(path) => Some(
             compiler::load_service_from_path(path)
@@ -103,6 +103,17 @@ pub async fn check_connection(database_url: &str, config_path: Option<&Path>) ->
     println!("Database check completed in {:?}", start.elapsed());
 
     Ok(())
+}
+
+/// Diagnostics need the backend and host, never credentials, path or query options.
+pub(crate) fn database_endpoint(value: &str) -> String {
+    match url::Url::parse(value) {
+        Ok(url) if url.scheme() == "sqlite" => "SQLite database".into(),
+        Ok(url) if matches!(url.scheme(), "postgres" | "postgresql" | "mysql") => {
+            format!("{}://{}", url.scheme(), &url[url::Position::BeforeHost..url::Position::AfterPort])
+        }
+        _ => "configured database".into(),
+    }
 }
 
 fn is_missing_user_table(error: &dyn sqlx::error::DatabaseError) -> bool {

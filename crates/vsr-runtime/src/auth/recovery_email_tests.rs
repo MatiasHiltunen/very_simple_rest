@@ -247,8 +247,11 @@ async fn requests_normalize_bind_digest_and_send_both_templates() {
         assert_eq!(message.subject, purpose.subject());
         assert_eq!(message.to, "owner@example.test");
         let url = Url::parse(message.text_body.split("\n\n").nth(1).unwrap()).unwrap();
-        let raw = url
-            .query_pairs()
+        let parameters = match purpose {
+            TokenPurpose::PasswordReset => { assert!(url.query().is_none()); url.fragment().unwrap() }
+            TokenPurpose::EmailVerification => url.query().unwrap(),
+        };
+        let raw = url::form_urlencoded::parse(parameters.as_bytes())
             .find(|(k, _)| k == "token")
             .unwrap()
             .1

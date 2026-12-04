@@ -199,7 +199,11 @@ impl<M: Mailer, C: Clock> RecoveryEmailSender<M, C> {
         }
         let token = RecoveryToken::generate(self.policy.ttl_seconds, &self.clock)?;
         let mut url = self.action_url.clone();
-        url.query_pairs_mut().append_pair("token", token.raw());
+        if self.policy.purpose == TokenPurpose::PasswordReset {
+            url.set_fragment(Some(&format!("token={}", token.raw())));
+        } else {
+            url.query_pairs_mut().append_pair("token", token.raw());
+        }
         let message = recovery_message(
             &self.policy.from,
             &recipient.email,

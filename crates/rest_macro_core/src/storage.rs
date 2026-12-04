@@ -878,6 +878,7 @@ async fn handle_upload(
     let mut content_type = None;
     let mut bytes = Vec::new();
     let mut file_found = false;
+    let mut consumed = 0usize;
 
     while let Some(item) = multipart.next().await {
         let mut field = match item {
@@ -895,11 +896,15 @@ async fn handle_upload(
             .unwrap_or("");
         if field_name != "file" || file_found {
             while let Some(chunk) = field.next().await {
-                if chunk.is_err() {
+                let Ok(chunk) = chunk else {
                     return Ok(errors::bad_request(
                         "invalid_multipart",
                         "Multipart upload is invalid",
                     ));
+                };
+                consumed = consumed.saturating_add(chunk.len());
+                if consumed > upload.max_bytes {
+                    return Ok(HttpResponse::PayloadTooLarge().finish());
                 }
             }
             continue;
@@ -923,8 +928,8 @@ async fn handle_upload(
                     ));
                 }
             };
-            let next_len = bytes.len().saturating_add(chunk.len());
-            if next_len > upload.max_bytes {
+            consumed = consumed.saturating_add(chunk.len());
+            if consumed > upload.max_bytes {
                 return Ok(errors::error_response(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "payload_too_large",
@@ -944,8 +949,9 @@ async fn handle_upload(
 
     let file_name = file_name.unwrap_or_else(|| "upload.bin".to_owned());
     let object_key = build_upload_object_key(&upload, &file_name);
+    let size_bytes = bytes.len();
     storage
-        .put_bytes(upload.backend.as_str(), &object_key, bytes.clone())
+        .put_bytes(upload.backend.as_str(), &object_key, bytes)
         .await
         .map_err(|error| actix_web::error::ErrorInternalServerError(error.to_string()))?;
 
@@ -960,7 +966,7 @@ async fn handle_upload(
         ),
         file_name,
         content_type: content_type.map(|value| value.to_string()),
-        size_bytes: bytes.len(),
+        size_bytes,
     }))
 }
 
@@ -1178,6 +1184,20 @@ async fn serve_public_request(
     }
 
     let object_path = resolve_object_path(&mount.key_prefix, &relative_path)?;
+    if let Some(view) = &mount.public_keys_view {
+        let db = req.app_data::<web::Data<crate::db::DbPool>>()
+            .ok_or_else(|| actix_web::error::ErrorServiceUnavailable("download authorization unavailable"))?;
+        // Also validate programmatically constructed mounts before interpolating SQL.
+        if view.is_empty() || !view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(actix_web::error::ErrorInternalServerError("invalid download view"));
+        }
+        let sql = format!("SELECT 1 FROM {view} WHERE object_key = ? LIMIT 1");
+        if crate::db::query(&sql).bind(object_path.as_str()).fetch_optional(db.get_ref()).await
+            .map_err(|_| actix_web::error::ErrorServiceUnavailable("download authorization unavailable"))?.is_none()
+        {
+            return Ok(HttpResponse::NotFound().finish());
+        }
+    }
     let filesystem_path = storage
         .local_path_for(&mount.backend, &object_path)
         .map_err(actix_web::error::ErrorInternalServerError)?;
@@ -1194,8 +1214,19 @@ async fn serve_public_request(
         return Ok(HttpResponse::NotFound().finish());
     }
 
-    let named_file = NamedFile::open(&filesystem_path)?;
+    let mut named_file = NamedFile::open(&filesystem_path)?;
+    // Only passive media may render inline on the application origin.
+    let as_download = mount.public_keys_view.is_some() || !matches!(named_file.content_type().essence_str(),
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "text/plain");
+    if as_download {
+        let mut disposition = named_file.content_disposition().clone();
+        disposition.disposition = header::DispositionType::Attachment;
+        named_file = named_file.set_content_type(actix_web::mime::APPLICATION_OCTET_STREAM)
+            .set_content_disposition(disposition);
+    }
     let mut response = named_file.into_response(&req);
+    response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("sandbox; default-src 'none'"));
     apply_cache_header(response.headers_mut(), mount.cache);
     Ok(response)
 }
@@ -1595,6 +1626,7 @@ mod tests {
                 backend: "uploads".to_owned(),
                 key_prefix: String::new(),
                 cache: StaticCacheProfile::Immutable,
+                public_keys_view: None,
             }],
             uploads: Vec::new(),
             s3_compat: None,
@@ -1641,6 +1673,7 @@ mod tests {
                 backend: "uploads".to_owned(),
                 key_prefix: String::new(),
                 cache: StaticCacheProfile::Revalidate,
+                public_keys_view: None,
             }],
             uploads: Vec::new(),
             s3_compat: None,

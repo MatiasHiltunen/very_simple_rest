@@ -8,6 +8,7 @@ use vsr_runtime::auth::{
 
 pub(crate) fn cookie_policy(settings: &SessionCookieSettings) -> SessionCookiePolicy {
     SessionCookiePolicy {
+        cookie_only: settings.cookie_only,
         request: super::runtime::cookie_policy(settings),
         path: settings.path.clone(),
         secure: settings.secure,

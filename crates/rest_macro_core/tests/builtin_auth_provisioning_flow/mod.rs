@@ -173,11 +173,14 @@ async fn admin_creation_and_authenticated_resend_work_across_all_three_paths() {
         }
         let db = fixture.db.clone();
         let settings = fixture.settings.clone();
+        let limiter = web::Data::new(auth::AuthRateLimiter::default());
+        let server_limiter = limiter.clone();
         let server = NativeServer::new(move || {
             let db = db.clone();
             let settings = settings.clone();
+            let limiter = server_limiter.clone();
             App::new().configure(move |cfg| {
-                auth::auth_routes_with_settings(cfg, db.clone(), settings.clone())
+                auth::auth_api_routes_with_settings_and_limiter(cfg, db.clone(), settings.clone(), limiter.clone())
             })
         })
         .workers(1)
@@ -197,6 +200,7 @@ async fn admin_creation_and_authenticated_resend_work_across_all_three_paths() {
         let client = client();
         let admin = login_for(&bases[0], "owner@example.test", "original-password").await;
         for (index, writer) in bases.iter().enumerate() {
+            reset_email_scenario(&limiter).await;
             let email = format!("provisioned-{index}@example.test");
             let input = json!({"email":format!(" {} ", email.to_ascii_uppercase()), "password":"provisioned-password", "role":" user ", "email_verified": !email_enabled && index == 1, "send_verification_email":email_enabled, "claims":{"tenant_id":99}, "tenant_id":99, "id":1, "password_hash":"injected"});
             account_response(

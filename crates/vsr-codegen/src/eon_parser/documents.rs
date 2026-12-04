@@ -194,6 +194,8 @@ pub(super) struct RateLimitsDocument {
     pub(super) login: Option<RateLimitRuleDocument>,
     #[serde(default)]
     pub(super) register: Option<RateLimitRuleDocument>,
+    #[serde(default)]
+    pub(super) create: BTreeMap<String, RateLimitRuleDocument>,
 }
 
 #[derive(serde::Deserialize)]
@@ -275,6 +277,8 @@ pub(super) struct AuthJwtVerificationKeyDocument {
 
 #[derive(Default, serde::Deserialize)]
 pub(super) struct SessionCookieDocument {
+    #[serde(default)]
+    pub(super) cookie_only: bool,
     #[serde(default)]
     pub(super) name: Option<String>,
     #[serde(default)]
@@ -611,6 +615,8 @@ pub(super) struct StorageBackendDocument {
 pub(super) struct StoragePublicMountDocument {
     pub(super) mount: String,
     pub(super) backend: String,
+    #[serde(default)]
+    pub(super) public_keys_view: Option<String>,
     #[serde(default)]
     pub(super) prefix: Option<String>,
     #[serde(default)]

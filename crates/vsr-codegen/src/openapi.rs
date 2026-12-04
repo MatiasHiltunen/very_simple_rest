@@ -489,14 +489,11 @@ fn append_builtin_auth_components(
     );
     schemas.insert(
         "AuthTokenResponse".to_owned(),
-        json!({
-            "type": "object",
-            "properties": {
-                "token": { "type": "string" },
-                "csrf_token": { "type": "string" }
-            },
-            "required": ["token"]
-        }),
+        if service.security.auth.session_cookie.as_ref().is_some_and(|c| c.cookie_only) {
+            json!({"type": "object", "properties": {"csrf_token": {"type": "string"}}, "required": ["csrf_token"]})
+        } else {
+            json!({"type": "object", "properties": {"token": {"type": "string"}, "csrf_token": {"type": "string"}}, "required": ["token"]})
+        },
     );
     schemas.insert(
         "AuthMeResponse".to_owned(),

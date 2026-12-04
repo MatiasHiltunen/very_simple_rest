@@ -137,6 +137,12 @@ pub fn resolved_default_anon_client_key() -> Result<String, String> {
 pub fn security_headers_middleware(security: &SecurityConfig) -> DefaultHeaders {
     let mut headers = DefaultHeaders::new();
 
+    // The same API URL can return a different projection to a signed-in organizer.
+    // Static mounts supply their own explicit cache policy.
+    if security.auth.session_cookie.is_some() {
+        headers = headers.add(("cache-control", "private, no-store"));
+    }
+
     if let Some(frame_options) = security.headers.frame_options {
         headers = headers.add((
             HeaderName::from_static("x-frame-options"),

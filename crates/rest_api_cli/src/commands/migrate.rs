@@ -107,7 +107,7 @@ pub fn generate_auth_migration(
     }
 
     let backend = AuthDbBackend::from_database_url(database_url)
-        .ok_or_else(|| anyhow::anyhow!("unsupported database url: {database_url}"))?;
+        .ok_or_else(|| anyhow::anyhow!("unsupported database URL scheme"))?;
     let mut parts = vec![
         auth_migration_sql(backend),
         auth_management_migration_sql(backend),
@@ -151,7 +151,7 @@ pub fn generate_authz_migration(database_url: &str, output: &Path, force: bool) 
     }
 
     let backend = AuthDbBackend::from_database_url(database_url)
-        .ok_or_else(|| anyhow::anyhow!("unsupported database url: {database_url}"))?;
+        .ok_or_else(|| anyhow::anyhow!("unsupported database URL scheme"))?;
     let sql = authorization_runtime_migration_sql(backend);
 
     if let Some(parent) = output.parent() {
@@ -440,6 +440,19 @@ pub async fn apply_migrations(
 
         let sql = fs::read_to_string(&file)
             .with_context(|| format!("failed to read {}", file.display()))?;
+        // Setup historically named the generated baseline after the config file.
+        // Accept that name only when both the application record and checksum match.
+        if name == "0002_service.sql" && let Some(path) = config_path {
+            let original = rendered_migration_name(path);
+            if original != name {
+                ensure_migrations_table(&pool, backend).await?;
+                let digest = hex::encode(Sha256::digest(sql.as_bytes()));
+                if checked_migration_applied(&pool, backend, &original, &digest).await? {
+                    println!("Skipping identical baseline already applied as {original}");
+                    continue;
+                }
+            }
+        }
         match apply_named_migration(&pool, backend, &name, &sql).await? {
             ApplyResult::Skipped => println!("{} {}", "Skipping applied migration".yellow(), name),
             ApplyResult::Applied => println!("{} {}", "Applied migration".green().bold(), name),
@@ -600,15 +613,7 @@ async fn apply_rendered_service_migration(database_url: &str, config_path: &Path
 
     let pool = connect_pool(database_url, Some(config_path)).await?;
     let backend = detect_runtime_backend(&pool).await?;
-    let migration_name = format!(
-        "0002_{}.sql",
-        sanitize_migration_stem(
-            config_path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or("service")
-        )
-    );
+    let migration_name = rendered_migration_name(config_path);
 
     match apply_named_migration(&pool, backend, &migration_name, &sql).await? {
         ApplyResult::Skipped => println!(
@@ -1168,6 +1173,11 @@ struct LiveRelationSchema {
     on_delete: Option<String>,
 }
 
+fn rendered_migration_name(config: &Path) -> String {
+    let stem = config.file_stem().and_then(|s| s.to_str()).unwrap_or("service");
+    format!("0002_{}.sql", sanitize_migration_stem(stem))
+}
+
 fn migration_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = fs::read_dir(dir)
         .with_context(|| format!("failed to read migration directory {}", dir.display()))?
@@ -1236,7 +1246,7 @@ async fn migration_applied<E: DbExecutor + ?Sized>(
 async fn connect_pool(database_url: &str, config_path: Option<&Path>) -> Result<DbPool> {
     let pool = connect_database(database_url, config_path)
         .await
-        .with_context(|| format!("failed to connect to database at {database_url}"))?;
+        .with_context(|| format!("failed to connect to {}", super::db::database_endpoint(database_url)))?;
     Ok(pool)
 }
 

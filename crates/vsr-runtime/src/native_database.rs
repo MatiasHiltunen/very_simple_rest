@@ -360,10 +360,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(result.rows_affected(), 1);
-            assert_eq!(
-                result.last_insert_rowid(),
-                if local_turso { Some(2) } else { None }
-            );
+            assert_eq!(result.last_insert_rowid(), Some(2));
             let result =
                 Statement::new("UPDATE typed_statement SET optional_text = ? WHERE id = ?")
                     .bind("unmatched")

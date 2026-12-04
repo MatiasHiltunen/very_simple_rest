@@ -225,7 +225,7 @@ pub async fn serve_service(
                         cfg,
                         api_security.auth.clone(),
                     );
-                    auth::register_builtin_auth_html_pages(cfg, api_security.auth.clone());
+                    auth::register_builtin_auth_html_pages_at(cfg, api_security.auth.clone(), "/api/auth");
                 }
                 cfg.service(
                     build_api_scope(dynamic_service.clone(), state.clone())
@@ -515,6 +515,9 @@ impl DynamicService {
             .map(Arc::new)
             .collect::<Vec<_>>();
         if let Some(selected) = neutral_crud_resource {
+            if service.security.rate_limits.create.contains_key(selected) {
+                bail!("neutral CRUD does not support a configured create rate limit");
+            }
             let resource = resources
                 .iter()
                 .find(|resource| resource.api_name == selected)
@@ -878,6 +881,7 @@ fn build_api_scope(dynamic_service: Arc<DynamicService>, state: NativeServeState
     let storage_uploads = dynamic_service.storage_uploads.clone();
     scope = scope.configure(move |cfg| {
         rest_macro_core::security::configure_scope_security(cfg, &security);
+        cfg.app_data(dynamic_service.auth_rate_limiter.clone());
         cfg.app_data(web::Data::new(state.clone()));
         cfg.app_data(web::Data::new(authorization_runtime.clone()));
         #[cfg(feature = "storage-local")]
@@ -932,7 +936,7 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                 async move { list_handler(req, Some(user), state, resource, None).await }
             },
         )
-    } else if !resource.read_augmentations.is_empty() {
+    } else if !resource.read_augmentations.is_empty() || resource.policies.has_read_filters() {
         web::get().to(
             move |req: HttpRequest,
                   user: Option<UserContext>,
@@ -991,9 +995,9 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
             )
         } else {
             web::get().to(
-                move |req: HttpRequest, state: web::Data<NativeServeState>| {
+                move |req: HttpRequest, user: Option<UserContext>, state: web::Data<NativeServeState>| {
                     let resource = count_resource.clone();
-                    async move { count_handler(req, None, state, resource).await }
+                    async move { count_handler(req, user, state, resource).await }
                 },
             )
         });
@@ -1013,7 +1017,7 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                     }
                 },
             )
-    } else if !resource.read_augmentations.is_empty() {
+    } else if !resource.read_augmentations.is_empty() || resource.policies.has_read_filters() {
         web::get().to(
             move |path: web::Path<i64>,
                   req: HttpRequest,
@@ -1126,7 +1130,7 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                     }
                 },
             )
-        } else if !resource.read_augmentations.is_empty() {
+        } else if !resource.read_augmentations.is_empty() || resource.policies.has_read_filters() {
             web::get().to(
                 move |path: web::Path<i64>,
                       req: HttpRequest,
@@ -1207,7 +1211,7 @@ fn register_resource(cfg: &mut web::ServiceConfig, resource: Arc<DynamicResource
                     }
                 },
             )
-        } else if !resource.read_augmentations.is_empty() {
+        } else if !resource.read_augmentations.is_empty() || resource.policies.has_read_filters() {
             web::get().to(
                 move |path: web::Path<i64>,
                       req: HttpRequest,
@@ -1828,6 +1832,9 @@ async fn create_handler(
         }
     } else if resource.create_requires_auth {
         return errors::unauthorized("unauthorized", "Missing or invalid bearer token");
+    }
+    if let Some(response) = rest_macro_core::security::admit_create(&req, &resource.api_name, user.as_ref().map(|u| u.id)).await {
+        return response;
     }
     let dynamic_service = state.dynamic_service.clone();
     let requested_context = request_response_context(&req);

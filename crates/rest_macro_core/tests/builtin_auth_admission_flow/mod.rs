@@ -12,6 +12,7 @@ fn rules(login: u32, register: u32) -> RateLimitSecurity {
             requests: register,
             window_seconds: 300,
         }),
+        ..Default::default()
     }
 }
 

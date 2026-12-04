@@ -745,6 +745,7 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
         }
     });
     let public_mounts = service.storage.public_mounts.iter().map(|mount| {
+        let public_keys_view = option_string_tokens(mount.public_keys_view.as_deref());
         let mount_path = Literal::string(&mount.mount_path);
         let backend = Literal::string(&mount.backend);
         let key_prefix = Literal::string(&mount.key_prefix);
@@ -761,6 +762,7 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
         };
         quote! {
             #runtime_crate::core::storage::StoragePublicMount {
+                public_keys_view: #public_keys_view,
                 mount_path: #mount_path.to_owned(),
                 backend: #backend.to_owned(),
                 key_prefix: #key_prefix.to_owned(),
@@ -843,6 +845,11 @@ pub(super) fn security_tokens(service: &ServiceSpec, runtime_crate: &Path) -> To
     let login_rate_limit = option_rate_limit_tokens(security.rate_limits.login, runtime_crate);
     let register_rate_limit =
         option_rate_limit_tokens(security.rate_limits.register, runtime_crate);
+    let create_limits = security.rate_limits.create.iter().map(|(name, rule)| {
+        let requests = rule.requests;
+        let window_seconds = rule.window_seconds;
+        quote!((#name.to_owned(), #runtime_crate::core::security::RateLimitRule { requests: #requests, window_seconds: #window_seconds }))
+    });
     let frame_options = match security.headers.frame_options {
         Some(FrameOptions::Deny) => {
             quote!(Some(#runtime_crate::core::security::FrameOptions::Deny))
@@ -941,6 +948,7 @@ pub(super) fn security_tokens(service: &ServiceSpec, runtime_crate: &Path) -> To
             rate_limits: #runtime_crate::core::security::RateLimitSecurity {
                 login: #login_rate_limit,
                 register: #register_rate_limit,
+                create: [#(#create_limits),*].into_iter().collect(),
             },
             access: #runtime_crate::core::security::AccessSecurity {
                 default_read: #access_default_read,
@@ -1173,6 +1181,7 @@ pub(super) fn option_session_cookie_tokens(
             let csrf_header_name = Literal::string(&value.csrf_header_name);
             let path = Literal::string(&value.path);
             let secure = value.secure;
+            let cookie_only = value.cookie_only;
             let same_site = match value.same_site {
                 vsr_runtime::auth::settings::SessionCookieSameSite::Lax => {
                     quote!(#runtime_crate::core::auth::SessionCookieSameSite::Lax)
@@ -1186,6 +1195,7 @@ pub(super) fn option_session_cookie_tokens(
             };
             quote! {
                 Some(#runtime_crate::core::auth::SessionCookieSettings {
+                    cookie_only: #cookie_only,
                     name: #name.to_owned(),
                     csrf_cookie_name: #csrf_cookie_name.to_owned(),
                     csrf_header_name: #csrf_header_name.to_owned(),

@@ -65,6 +65,8 @@ pub struct RateLimitSecurity {
     pub login: Option<RateLimitRule>,
     /// Registration request limit.
     pub register: Option<RateLimitRule>,
+    /// Per-principal create budgets, keyed by the resource's public API name.
+    pub create: std::collections::BTreeMap<String, RateLimitRule>,
 }
 
 /// Fallback read access when a resource has no explicit read policy.

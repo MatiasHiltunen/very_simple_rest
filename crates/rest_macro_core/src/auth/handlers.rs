@@ -257,6 +257,9 @@ pub async fn resend_verification(
     input: web::Json<VerificationResendInput>,
     db: web::Data<DbPool>,
 ) -> impl Responder {
+    if let Some(response) = enforce_auth_rate_limit(&req, AuthRateLimitScope::RecoveryEmail).await {
+        return response;
+    }
     request_recovery_email(
         &req,
         &input.email,
@@ -283,6 +286,9 @@ async fn resend_authenticated_verification(
 ) -> HttpResponse {
     if target.is_some() && !user_is_admin(user) {
         return errors::forbidden("forbidden", "Admin role is required");
+    }
+    if let Some(response) = enforce_auth_rate_limit(req, AuthRateLimitScope::RecoveryEmail).await {
+        return response;
     }
     let settings = auth_settings_from_request(req);
     let route = if target.is_some() {
@@ -324,6 +330,9 @@ pub async fn request_password_reset(
     input: web::Json<PasswordResetRequestInput>,
     db: web::Data<DbPool>,
 ) -> impl Responder {
+    if let Some(response) = enforce_auth_rate_limit(&req, AuthRateLimitScope::RecoveryEmail).await {
+        return response;
+    }
     request_recovery_email(
         &req,
         &input.email,
@@ -335,9 +344,13 @@ pub async fn request_password_reset(
 }
 
 pub async fn confirm_password_reset(
+    req: HttpRequest,
     input: web::Json<PasswordResetConfirmInput>,
     db: web::Data<DbPool>,
 ) -> impl Responder {
+    if let Some(response) = enforce_auth_rate_limit(&req, AuthRateLimitScope::RecoveryConfirm).await {
+        return response;
+    }
     match super::tokens::builtin_recovery_service(db.get_ref().clone())
         .reset_password(&input.token, &input.new_password)
         .await
@@ -349,15 +362,19 @@ pub async fn confirm_password_reset(
     }
 }
 
-pub async fn password_reset_page(
-    req: HttpRequest,
-    query: web::Query<AuthTokenQuery>,
-) -> impl Responder {
-    let auth_base = auth_api_base_path_for_page(&req, None);
-    let page = render_password_reset_page(&auth_base, query.token.as_deref());
+fn page_response(req: &HttpRequest, render: impl FnOnce(bool) -> String) -> HttpResponse {
+    let script = req.query_string() == "vsr-script";
+    let content_type = if script { "text/javascript; charset=utf-8" } else { "text/html; charset=utf-8" };
     HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(page)
+        .insert_header(("Cache-Control", "no-store"))
+        .insert_header(("Referrer-Policy", "no-referrer"))
+        .content_type(content_type)
+        .body(render(script))
+}
+
+pub async fn password_reset_page(req: HttpRequest) -> impl Responder {
+    let auth_base = auth_api_base_path_for_page(&req, None);
+    page_response(&req, |script| render_password_reset_page(&auth_base, script))
 }
 
 pub async fn create_managed_user(
@@ -517,13 +534,12 @@ pub async fn account_portal_page(req: HttpRequest) -> impl Responder {
         .map(|cookie| cookie.csrf_header_name.as_str())
         .unwrap_or("x-csrf-token");
 
-    HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(render_account_portal_page(
+    page_response(&req, |script| render_account_portal_page(
             &portal.title,
             &auth_base,
             csrf_cookie_name,
             csrf_header_name,
+            script,
         ))
 }
 
@@ -548,12 +564,11 @@ pub async fn admin_dashboard_page(req: HttpRequest, user: UserContext) -> impl R
         .map(|cookie| cookie.csrf_header_name.as_str())
         .unwrap_or("x-csrf-token");
 
-    HttpResponse::Ok()
-        .content_type("text/html; charset=utf-8")
-        .body(render_admin_dashboard_page(
+    page_response(&req, |script| render_admin_dashboard_page(
             &dashboard.title,
             &auth_base,
             csrf_cookie_name,
             csrf_header_name,
+            script,
         ))
 }

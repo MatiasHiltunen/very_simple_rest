@@ -3,6 +3,7 @@ use crate::http::ResponseBody;
 
 fn policy() -> SessionCookiePolicy {
     SessionCookiePolicy {
+        cookie_only: true,
         request: CookiePolicy {
             session_name: "session".into(),
             csrf_cookie_name: "csrf".into(),
@@ -69,7 +70,7 @@ fn cookie_attributes_and_deletion_scope_match_for_every_mode() {
             let body = json_body(&response);
             let csrf = body["csrf_token"].as_str().unwrap();
             assert_eq!(csrf, "2a".repeat(32));
-            assert_eq!(body["token"], "signed.token");
+            assert!(body.get("token").is_none());
             let issued = cookies(&response);
             let expected_site = match same_site {
                 SessionSameSite::Lax => SameSite::Lax,

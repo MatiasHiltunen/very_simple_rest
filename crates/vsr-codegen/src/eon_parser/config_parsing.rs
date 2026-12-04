@@ -195,6 +195,7 @@ pub(super) fn parse_security_document(document: SecurityDocument, span: Span) ->
         .map(|rate_limits| RateLimitSecurity {
             login: rate_limits.login.map(parse_rate_limit_rule_document),
             register: rate_limits.register.map(parse_rate_limit_rule_document),
+            create: rate_limits.create.into_iter().map(|(name, rule)| (name, parse_rate_limit_rule_document(rule))).collect(),
         })
         .unwrap_or_default();
 
@@ -665,6 +666,7 @@ pub(super) fn parse_session_cookie_document(
     };
 
     Ok(SessionCookieSettings {
+        cookie_only: document.cookie_only,
         name: document.name.unwrap_or(defaults.name),
         csrf_cookie_name: document
             .csrf_cookie_name

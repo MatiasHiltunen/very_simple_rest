@@ -185,7 +185,7 @@ async fn main() -> std::io::Result<()> {
     let server = HttpServer::new(move || {
         let security = server_security.clone();
         App::new()
-            .wrap(Logger::default())
+            .wrap(Logger::new("%a %U %s %b %T"))
             .wrap(core::security::cors_middleware(&security))
             .wrap(core::security::security_headers_middleware(&security))
             .service(

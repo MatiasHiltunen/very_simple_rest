@@ -62,11 +62,14 @@ async fn issued_email_links_work_across_native_actix_and_axum() {
     });
     let db = fixture.db.clone();
     let settings = fixture.settings.clone();
+    let limiter = web::Data::new(auth::AuthRateLimiter::default());
+    let server_limiter = limiter.clone();
     let server = NativeServer::new(move || {
         let db = db.clone();
         let settings = settings.clone();
+        let limiter = server_limiter.clone();
         App::new().configure(move |cfg| {
-            auth::auth_routes_with_settings(cfg, db.clone(), settings.clone())
+            auth::auth_api_routes_with_settings_and_limiter(cfg, db.clone(), settings.clone(), limiter.clone())
         })
     })
     .workers(1)
@@ -109,6 +112,7 @@ async fn issued_email_links_work_across_native_actix_and_axum() {
                 "/auth/password-reset/confirm",
             ),
         ] {
+            reset_email_scenario(&limiter).await;
             let count = messages.lock().unwrap().len();
             account_response(
                 client
@@ -144,8 +148,7 @@ async fn issued_email_links_work_across_native_actix_and_axum() {
             assert_eq!(url.path(), action);
             assert!(url.as_str().starts_with(&native_base));
             assert!(!url.as_str().contains("attacker"));
-            let raw = url
-                .query_pairs()
+            let raw = url::form_urlencoded::parse(url.fragment().or(url.query()).unwrap().as_bytes())
                 .find(|(key, _)| key == "token")
                 .unwrap()
                 .1

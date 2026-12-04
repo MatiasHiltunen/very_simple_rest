@@ -1304,6 +1304,9 @@ pub fn validate_security_config(security: &SecurityConfig, span: Span) -> syn::R
 
     validate_rate_limit_rule("login", security.rate_limits.login, span)?;
     validate_rate_limit_rule("register", security.rate_limits.register, span)?;
+    for (name, rule) in &security.rate_limits.create {
+        validate_rate_limit_rule(&format!("create.{name}"), Some(*rule), span)?;
+    }
 
     if let Some(cookie) = &security.auth.session_cookie {
         if cookie.name.trim().is_empty() {

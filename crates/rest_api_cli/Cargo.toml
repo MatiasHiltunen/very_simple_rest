@@ -25,7 +25,7 @@ mysql = ["sqlx/mysql", "sqlx/mysql-rsa", "rest_macro_core/mysql"]
 turso-local = ["sqlite", "rest_macro_core/turso-local"]
 auth-email = ["rest_macro_core/auth-email"]
 storage-local = ["rest_macro_core/storage-local"]
-backup-remote = ["dep:object_store"]
+backup-remote = ["dep:object_store", "dep:cap-std"]
 aws-sdk-s3-backup = ["backup-remote", "dep:aws-config", "dep:aws-sdk-s3"]
 s3-backup = ["aws-sdk-s3-backup"]
 
@@ -63,12 +63,15 @@ sha2.workspace = true
 hex.workspace = true
 futures-util = "0.3"
 object_store = { workspace = true, features = ["aws", "fs"], optional = true }
+cap-std = { version = "4", optional = true }
 aws-config = { version = "1.8", default-features = false, features = ["credentials-process", "default-https-client", "rt-tokio"], optional = true }
 aws-sdk-s3 = { version = "1.131", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
 log.workspace = true
 syn.workspace = true
 prettyplease = "0.3.0"
 url = "2"
+tempfile = "3"
+percent-encoding = "2"
 
 [dev-dependencies]
 jsonwebtoken.workspace = true

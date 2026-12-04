@@ -205,6 +205,8 @@ pub struct RateLimitsDocument {
     pub login: Option<RateLimitRuleDocument>,
     #[serde(default)]
     pub register: Option<RateLimitRuleDocument>,
+    #[serde(default)]
+    pub create: BTreeMap<String, RateLimitRuleDocument>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -286,6 +288,8 @@ pub struct AuthJwtVerificationKeyDocument {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct SessionCookieDocument {
+    #[serde(default)]
+    pub cookie_only: Option<bool>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -622,6 +626,8 @@ pub struct StorageBackendDocument {
 pub struct StoragePublicMountDocument {
     pub mount: String,
     pub backend: String,
+    #[serde(default)]
+    pub public_keys_view: Option<String>,
     #[serde(default)]
     pub prefix: Option<String>,
     #[serde(default)]

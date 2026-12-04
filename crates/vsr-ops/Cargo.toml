@@ -18,3 +18,4 @@ vsr-runtime.workspace = true
 vsr-codegen.workspace = true
 rand.workspace = true
 rcgen.workspace = true
+tempfile = "3"

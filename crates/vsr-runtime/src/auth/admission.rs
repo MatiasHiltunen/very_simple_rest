@@ -15,6 +15,10 @@ pub enum AuthRateLimitScope {
     Login,
     /// Registration attempts.
     Register,
+    /// Anonymous password reset or email verification message request.
+    RecoveryEmail,
+    /// Password reset token confirmation.
+    RecoveryConfirm,
 }
 
 impl AuthRateLimitScope {
@@ -23,6 +27,8 @@ impl AuthRateLimitScope {
         match self {
             Self::Login => "login",
             Self::Register => "register",
+            Self::RecoveryEmail => "recovery-email",
+            Self::RecoveryConfirm => "recovery-confirm",
         }
     }
 }

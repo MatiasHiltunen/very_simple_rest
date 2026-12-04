@@ -1,13 +1,14 @@
 use std::{
     env, fs,
     io::Read,
-    net::TcpListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Instant,
 };
 
 use anyhow::{Context, Result, bail};
+#[cfg(feature = "backup-remote")]
+use cap_std::{ambient_authority, fs::Dir};
 #[cfg(feature = "aws-sdk-s3-backup")]
 use aws_config::{BehaviorVersion, meta::region::RegionProviderChain};
 #[cfg(feature = "aws-sdk-s3-backup")]
@@ -44,7 +45,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
 };
 
-use super::db::{connect_database, database_config_from_service_config};
+use super::db::{connect_database, database_config_from_service_config, database_endpoint};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputFormat {
@@ -188,7 +189,8 @@ struct RemoteTransferOptions<'a> {
 struct DisposableRestoreTarget {
     backend: DbBackend,
     container_name: String,
-    database_url: String,
+    database_name: String,
+    password: String,
 }
 
 pub fn generate_backup_plan(
@@ -563,14 +565,11 @@ async fn verify_snapshot_artifact_from_manifest(
         bail!("snapshot checksum mismatch for {}", snapshot_path.display());
     }
 
-    let restore_dir = std::env::temp_dir().join(format!(
-        "vsr_verify_restore_{}_{}",
-        manifest.service_module,
-        Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
-    fs::create_dir_all(&restore_dir)
-        .with_context(|| format!("failed to create {}", restore_dir.display()))?;
-    let restore_path = restore_dir.join("restored.db");
+    let restore_dir = tempfile::Builder::new()
+        .prefix("vsr_verify_restore_")
+        .tempdir()
+        .context("failed to create private restore directory")?;
+    let restore_path = restore_dir.path().join("restored.db");
     fs::copy(&snapshot_path, &restore_path).with_context(|| {
         format!(
             "failed to copy snapshot {} to {}",
@@ -605,8 +604,6 @@ async fn verify_snapshot_artifact_from_manifest(
         healthy,
     };
 
-    let _ = fs::remove_dir_all(&restore_dir);
-
     Ok(result)
 }
 
@@ -638,21 +635,10 @@ async fn verify_logical_dump_artifact_from_manifest(
         )
     })?;
     let target = start_disposable_restore_target(backend, &source_database_name)?;
-    let restore_target_url = target.database_url.clone();
-
-    let outcome = async {
+    let outcome = (|| {
         restore_logical_dump_into_target(&target, &dump_path)?;
-        let pool = DbPool::connect(&target.database_url)
-            .await
-            .with_context(|| format!("failed to connect restored {}", sql_dialect_name(backend)))?;
-        let connectivity_check: i64 = query_scalar::<sqlx::Any, i64>("SELECT 1")
-            .fetch_one(&pool)
-            .await
-            .context("failed to confirm restored database connectivity")?;
-        let schema_object_count_actual = count_schema_objects_for_backend(&pool, backend).await?;
-        let healthy = connectivity_check == 1
-            && schema_object_count_actual == manifest.schema_object_count
-            && checksum_verified;
+        let schema_object_count_actual = target.scalar(schema_object_count_sql(backend))?;
+        let healthy = schema_object_count_actual == manifest.schema_object_count && checksum_verified;
 
         Ok(VerifyRestoreResult {
             artifact_dir: artifact_dir.display().to_string(),
@@ -663,11 +649,10 @@ async fn verify_logical_dump_artifact_from_manifest(
             integrity_check: "restore_ok".to_owned(),
             schema_object_count_expected: manifest.schema_object_count,
             schema_object_count_actual,
-            restore_target: Some(restore_target_url.clone()),
+            restore_target: Some(target.container_name.clone()),
             healthy,
         })
-    }
-    .await;
+    })();
 
     let cleanup_result = cleanup_disposable_restore_target(&target);
     match (outcome, cleanup_result) {
@@ -716,17 +701,16 @@ async fn push_snapshot_artifact_with_object_store(
     options: RemoteTransferOptions<'_>,
 ) -> Result<RemoteArtifactTransferResult> {
     let (artifact_dir, _, _) = load_snapshot_manifest(artifact)?;
-    let files = collect_artifact_files(&artifact_dir)?;
+    let source = Dir::open_ambient_dir(&artifact_dir, ambient_authority())?;
+    let files = collect_artifact_files(&source)?;
     let (store, remote_prefix) = build_object_store_remote(remote_location, options)?;
     let mut total_bytes = 0u64;
     let mut uploaded_files = Vec::with_capacity(files.len());
 
-    for (absolute_path, relative_path) in files {
+    for relative_path in files {
         let object_path = join_remote_object_path(&remote_prefix, &relative_path);
-        let size = fs::metadata(&absolute_path)
-            .with_context(|| format!("failed to read metadata for {}", absolute_path.display()))?
-            .len();
-        upload_file_to_object_store(store.as_ref(), &object_path, &absolute_path, remote).await?;
+        let (file, size) = open_upload_file(&source, &relative_path)?;
+        upload_file_to_object_store(store.as_ref(), &object_path, file, remote).await?;
         total_bytes += size;
         uploaded_files.push(relative_path);
     }
@@ -789,6 +773,7 @@ async fn pull_snapshot_artifact_with_object_store(
 ) -> Result<RemoteArtifactTransferResult> {
     prepare_artifact_directory(output, force)?;
     let (store, remote_prefix) = build_object_store_remote(remote_location, options)?;
+    let destination = Dir::open_ambient_dir(output, ambient_authority())?;
     let mut list_stream = store.list(Some(&remote_prefix));
     let mut object_locations = Vec::new();
 
@@ -812,13 +797,9 @@ async fn pull_snapshot_artifact_with_object_store(
 
     for object_location in object_locations {
         let relative_path = relative_path_from_remote_path(&remote_prefix, &object_location)?;
-        let local_path = output.join(&relative_path);
-        if let Some(parent) = local_path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
-        }
+        let file = create_download_file(&destination, &relative_path)?;
         let size =
-            download_file_from_object_store(store.as_ref(), &object_location, &local_path, remote)
+            download_file_from_object_store(store.as_ref(), &object_location, file, remote)
                 .await?;
         total_bytes += size;
         downloaded_files.push(relative_path);
@@ -943,12 +924,9 @@ fn relative_path_from_remote_path(
 async fn upload_file_to_object_store(
     store: &dyn object_store::ObjectStore,
     location: &ObjectStorePath,
-    local_path: &Path,
+    mut file: TokioFile,
     remote: &str,
 ) -> Result<()> {
-    let mut file = TokioFile::open(local_path)
-        .await
-        .with_context(|| format!("failed to open {}", local_path.display()))?;
     let upload = store
         .put_multipart(location)
         .await
@@ -973,8 +951,7 @@ async fn upload_file_to_object_store(
                     .abort()
                     .await
                     .context("failed to abort multipart upload after read error")?;
-                return Err(error)
-                    .with_context(|| format!("failed to read {}", local_path.display()));
+                return Err(error).with_context(|| format!("failed to read backup file for {location}"));
             }
         }
     }
@@ -990,7 +967,7 @@ async fn upload_file_to_object_store(
 async fn download_file_from_object_store(
     store: &dyn object_store::ObjectStore,
     location: &ObjectStorePath,
-    local_path: &Path,
+    file: fs::File,
     remote: &str,
 ) -> Result<u64> {
     let get_result = store
@@ -998,22 +975,20 @@ async fn download_file_from_object_store(
         .await
         .with_context(|| format!("failed to download {remote}/{}", location))?;
     let mut stream = get_result.into_stream();
-    let mut file = TokioFile::create(local_path)
-        .await
-        .with_context(|| format!("failed to create {}", local_path.display()))?;
+    let mut file = TokioFile::from_std(file);
     let mut total_bytes = 0u64;
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.with_context(|| format!("failed to read {remote}/{}", location))?;
         file.write_all(&chunk)
             .await
-            .with_context(|| format!("failed to write {}", local_path.display()))?;
+            .context("failed to write downloaded backup file")?;
         total_bytes += chunk.len() as u64;
     }
 
     file.flush()
         .await
-        .with_context(|| format!("failed to flush {}", local_path.display()))?;
+        .context("failed to flush downloaded backup file")?;
     Ok(total_bytes)
 }
 
@@ -1025,19 +1000,20 @@ async fn push_snapshot_artifact_with_aws_sdk(
 ) -> Result<RemoteArtifactTransferResult> {
     let (artifact_dir, _, _) = load_snapshot_manifest(artifact)?;
     let location = parse_s3_remote_location(remote)?;
-    let files = collect_artifact_files(&artifact_dir)?;
+    let source = Dir::open_ambient_dir(&artifact_dir, ambient_authority())?;
+    let files = collect_artifact_files(&source)?;
     let client = build_s3_client(options).await?;
     let mut total_bytes = 0u64;
     let mut uploaded_files = Vec::with_capacity(files.len());
 
-    for (absolute_path, relative_path) in files {
+    for relative_path in files {
         let key = join_s3_key(&location.prefix, &relative_path);
-        let body = ByteStream::from_path(&absolute_path)
+        let (file, size) = open_upload_file(&source, &relative_path)?;
+        let body = ByteStream::read_from()
+            .file(file)
+            .build()
             .await
-            .with_context(|| format!("failed to stream {}", absolute_path.display()))?;
-        let size = fs::metadata(&absolute_path)
-            .with_context(|| format!("failed to read metadata for {}", absolute_path.display()))?
-            .len();
+            .with_context(|| format!("failed to stream {relative_path}"))?;
         client
             .put_object()
             .bucket(&location.bucket)
@@ -1068,6 +1044,7 @@ async fn pull_snapshot_artifact_with_aws_sdk(
 ) -> Result<RemoteArtifactTransferResult> {
     let location = parse_s3_remote_location(remote)?;
     prepare_artifact_directory(output, force)?;
+    let destination = Dir::open_ambient_dir(output, ambient_authority())?;
     let client = build_s3_client(options).await?;
     let object_keys = list_s3_object_keys(&client, &location).await?;
     if object_keys.is_empty() {
@@ -1079,11 +1056,7 @@ async fn pull_snapshot_artifact_with_aws_sdk(
 
     for key in object_keys {
         let relative_path = relative_path_from_s3_key(&location.prefix, &key)?;
-        let local_path = output.join(&relative_path);
-        if let Some(parent) = local_path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
-        }
+        let file = create_download_file(&destination, &relative_path)?;
         let response = client
             .get_object()
             .bucket(&location.bucket)
@@ -1091,15 +1064,10 @@ async fn pull_snapshot_artifact_with_aws_sdk(
             .send()
             .await
             .with_context(|| format!("failed to download s3://{}/{}", location.bucket, key))?;
-        let bytes = response
-            .body
-            .collect()
-            .await
-            .with_context(|| format!("failed to read body for s3://{}/{}", location.bucket, key))?
-            .into_bytes();
-        fs::write(&local_path, &bytes)
-            .with_context(|| format!("failed to write {}", local_path.display()))?;
-        total_bytes += bytes.len() as u64;
+        let mut reader = response.body.into_async_read();
+        let mut writer = TokioFile::from_std(file);
+        total_bytes += tokio::io::copy(&mut reader, &mut writer).await?;
+        writer.flush().await?;
         downloaded_files.push(relative_path);
     }
 
@@ -1154,7 +1122,7 @@ async fn list_s3_object_keys(
     loop {
         let mut request = client.list_objects_v2().bucket(&location.bucket);
         if !location.prefix.is_empty() {
-            request = request.prefix(location.prefix.clone());
+            request = request.prefix(format!("{}/", location.prefix));
         }
         if let Some(token) = continuation_token.as_deref() {
             request = request.continuation_token(token);
@@ -1215,36 +1183,38 @@ fn parse_s3_remote_location(remote: &str) -> Result<S3RemoteLocation> {
 }
 
 #[cfg(feature = "backup-remote")]
-fn collect_artifact_files(artifact_dir: &Path) -> Result<Vec<(PathBuf, String)>> {
+fn collect_artifact_files(root: &Dir) -> Result<Vec<String>> {
     let mut files = Vec::new();
-    collect_artifact_files_recursive(artifact_dir, artifact_dir, &mut files)?;
-    files.sort_by(|left, right| left.1.cmp(&right.1));
+    let mut pending = vec![String::new()];
+    while let Some(parent) = pending.pop() {
+        for entry in root.read_dir(Path::new(".").join(&parent))? {
+            let entry = entry?;
+            let name = entry.file_name().into_string()
+                .map_err(|_| anyhow::anyhow!("backup file names must be valid UTF-8"))?;
+            checked_artifact_path(&name)?;
+            let relative = if parent.is_empty() { name } else { format!("{parent}/{name}") };
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                pending.push(relative);
+            } else if kind.is_file() {
+                files.push(relative);
+            } else {
+                bail!("unexpected link or special file in backup: {relative}");
+            }
+        }
+    }
+    files.sort();
     Ok(files)
 }
 
 #[cfg(feature = "backup-remote")]
-fn collect_artifact_files_recursive(
-    root: &Path,
-    current: &Path,
-    files: &mut Vec<(PathBuf, String)>,
-) -> Result<()> {
-    for entry in
-        fs::read_dir(current).with_context(|| format!("failed to read {}", current.display()))?
-    {
-        let entry = entry.with_context(|| format!("failed to inspect {}", current.display()))?;
-        let path = entry.path();
-        if path.is_dir() {
-            collect_artifact_files_recursive(root, &path, files)?;
-        } else if path.is_file() {
-            let relative_path = path
-                .strip_prefix(root)
-                .map_err(|_| anyhow::anyhow!("failed to build relative artifact path"))?
-                .to_string_lossy()
-                .replace('\\', "/");
-            files.push((path, relative_path));
-        }
+fn open_upload_file(root: &Dir, name: &str) -> Result<(TokioFile, u64)> {
+    let file = root.open(checked_artifact_path(name)?)?.into_std();
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        bail!("expected a regular backup file: {name}");
     }
-    Ok(())
+    Ok((TokioFile::from_std(file), metadata.len()))
 }
 
 #[cfg(feature = "aws-sdk-s3-backup")]
@@ -1294,7 +1264,7 @@ fn export_postgres_logical_backup(database_url: &str, dump_path: &Path) -> Resul
         "--no-privileges".to_owned(),
         "--format=plain".to_owned(),
         format!("--file={}", dump_path.display()),
-        format!("--dbname={database_url}"),
+        "--dbname=service=vsr_backup".to_owned(),
     ];
 
     run_native_or_docker_tool(
@@ -1353,6 +1323,10 @@ fn run_native_or_docker_tool(
     if let Some(executable) = find_executable(tool_name) {
         let mut command = Command::new(executable);
         command.args(tool_args);
+        let service = (tool_name == "pg_dump").then(|| postgres_service_file(database_url)).transpose()?;
+        if let Some(service) = &service {
+            command.env("PGSERVICEFILE", service.path());
+        }
         if let Some(password) = mysql_password {
             command.env("MYSQL_PWD", password);
         }
@@ -1374,7 +1348,7 @@ fn run_native_or_docker_tool(
                     "--no-privileges".to_owned(),
                     "--format=plain".to_owned(),
                     format!("--file={mounted_output}"),
-                    format!("--dbname={docker_database_url}"),
+                    "--dbname=service=vsr_backup".to_owned(),
                 ]);
             }
             "mysqldump" => {
@@ -1404,11 +1378,13 @@ fn run_native_or_docker_tool(
         command
             .arg("-v")
             .arg(format!("{}:/backup", output_dir.display()));
-        if tool_name == "mysqldump" {
-            let info = parse_database_url(&docker_database_url)?;
-            if let Some(password) = info.password {
-                command.arg("-e").arg(format!("MYSQL_PWD={password}"));
-            }
+        let service = (tool_name == "pg_dump").then(|| postgres_service_file(&docker_database_url)).transpose()?;
+        if let Some(service) = &service {
+            command.arg("-v").arg(format!("{}:/run/vsr-pg-service.conf:ro", service.path().display()));
+            command.args(["-e", "PGSERVICEFILE=/run/vsr-pg-service.conf"]);
+        }
+        if let Some(password) = mysql_password {
+            command.env("MYSQL_PWD", password).args(["-e", "MYSQL_PWD"]);
         }
         command.arg(image);
         command.args(args);
@@ -1416,6 +1392,41 @@ fn run_native_or_docker_tool(
     } else {
         bail!("{tool_name} is not installed");
     }
+}
+
+fn decode_url_component(value: &str) -> Result<String> {
+    Ok(percent_encoding::percent_decode_str(value).decode_utf8()?.into_owned())
+}
+
+fn postgres_service_file(database_url: &str) -> Result<tempfile::NamedTempFile> {
+    use std::{collections::BTreeMap, io::Write};
+    let url = Url::parse(database_url).context("invalid PostgreSQL connection URL")?;
+    let mut params = BTreeMap::new();
+    if let Some(host) = url.host() {
+        let host = match host { url::Host::Ipv6(addr) => addr.to_string(), other => other.to_string() };
+        params.insert("host".to_owned(), decode_url_component(&host)?);
+    }
+    if let Some(port) = url.port() { params.insert("port".into(), port.to_string()); }
+    if !url.username().is_empty() { params.insert("user".into(), decode_url_component(url.username())?); }
+    if let Some(password) = url.password() { params.insert("password".into(), decode_url_component(password)?); }
+    let database = url.path().trim_start_matches('/');
+    if !database.is_empty() { params.insert("dbname".into(), decode_url_component(database)?); }
+    for (key, value) in url.query_pairs() {
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            || matches!(key.as_ref(), "service" | "servicefile")
+        {
+            bail!("invalid option in PostgreSQL backup URL");
+        }
+        params.insert(key.into_owned(), value.into_owned());
+    }
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "[vsr_backup]")?;
+    for (key, value) in params {
+        if value.contains(['\n', '\r', '\0']) { bail!("invalid line break or NUL in PostgreSQL backup option"); }
+        writeln!(file, "{key}={value}")?;
+    }
+    file.flush()?;
+    Ok(file)
 }
 
 fn run_command(mut command: Command, label: &str) -> Result<()> {
@@ -1449,7 +1460,7 @@ fn find_executable(name: &str) -> Option<PathBuf> {
 
 fn rewrite_database_url_for_docker(database_url: &str) -> Result<String> {
     let mut url = Url::parse(database_url)
-        .with_context(|| format!("failed to parse database URL `{database_url}`"))?;
+        .context("failed to parse database URL")?;
     if cfg!(target_os = "linux") {
         return Ok(url.to_string());
     }
@@ -1474,18 +1485,21 @@ struct ParsedDatabaseUrl {
 
 fn parse_database_url(database_url: &str) -> Result<ParsedDatabaseUrl> {
     let url = Url::parse(database_url)
-        .with_context(|| format!("failed to parse database URL `{database_url}`"))?;
+        .context("failed to parse database URL")?;
     let host = url
         .host_str()
         .ok_or_else(|| anyhow::anyhow!("database URL is missing a host"))?
         .to_owned();
-    let port = url
-        .port_or_known_default()
+    let port = url.port().or(match url.scheme() {
+        "postgres" | "postgresql" => Some(5432),
+        "mysql" => Some(3306),
+        _ => None,
+    })
         .ok_or_else(|| anyhow::anyhow!("database URL is missing a port"))?;
     let username = if url.username().is_empty() {
         bail!("database URL is missing a username");
     } else {
-        url.username().to_owned()
+        decode_url_component(url.username())?
     };
     let database = url
         .path()
@@ -1500,8 +1514,8 @@ fn parse_database_url(database_url: &str) -> Result<ParsedDatabaseUrl> {
         host,
         port,
         username,
-        password: url.password().map(str::to_owned),
-        database,
+        password: url.password().map(decode_url_component).transpose()?,
+        database: decode_url_component(&database)?,
     })
 }
 
@@ -1575,7 +1589,6 @@ fn start_disposable_restore_target(
         bail!("docker is required for logical dump restore verification");
     }
 
-    let port = reserve_local_port()?;
     let unique = Utc::now().timestamp_nanos_opt().unwrap_or_default();
     let container_name = match backend {
         DbBackend::Postgres => format!("vsr-verify-pg-{unique}"),
@@ -1584,80 +1597,69 @@ fn start_disposable_restore_target(
     };
 
     let mut command = Command::new("docker");
-    command.arg("run").arg("-d").arg("--rm");
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    command.args(["run", "-d", "--rm", "--network", "none"]);
     command.arg("--name").arg(&container_name);
     match backend {
         DbBackend::Postgres => {
             command
-                .arg("-e")
-                .arg("POSTGRES_PASSWORD=postgres")
+                .env("POSTGRES_PASSWORD", &password)
+                .args(["-e", "POSTGRES_PASSWORD"])
                 .arg("-e")
                 .arg(format!("POSTGRES_DB={database_name}"))
-                .arg("-p")
-                .arg(format!("127.0.0.1:{port}:5432"))
                 .arg("postgres:16");
         }
         DbBackend::Mysql => {
             command
-                .arg("-e")
-                .arg("MYSQL_ROOT_PASSWORD=password")
+                .env("MYSQL_ROOT_PASSWORD", &password)
+                .args(["-e", "MYSQL_ROOT_PASSWORD"])
                 .arg("-e")
                 .arg(format!("MYSQL_DATABASE={database_name}"))
-                .arg("-p")
-                .arg(format!("127.0.0.1:{port}:3306"))
                 .arg("mysql:8.4");
         }
         DbBackend::Sqlite => unreachable!(),
     }
     run_command(command, "docker run restore target")?;
-    wait_for_restore_target_ready(backend, &container_name, database_name)?;
-
-    let database_url = match backend {
-        DbBackend::Postgres => {
-            format!("postgres://postgres:postgres@127.0.0.1:{port}/{database_name}")
-        }
-        DbBackend::Mysql => format!("mysql://root:password@127.0.0.1:{port}/{database_name}"),
-        DbBackend::Sqlite => unreachable!(),
-    };
-
-    Ok(DisposableRestoreTarget {
+    let target = DisposableRestoreTarget {
         backend,
         container_name,
-        database_url,
-    })
+        database_name: database_name.to_owned(),
+        password,
+    };
+    for _ in 0..60 {
+        if target.scalar("SELECT 1").is_ok() { return Ok(target); }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    cleanup_disposable_restore_target(&target)?;
+    bail!("timed out waiting for disposable restore target");
 }
 
-fn wait_for_restore_target_ready(
-    backend: DbBackend,
-    container_name: &str,
-    database_name: &str,
-) -> Result<()> {
-    for _ in 0..60 {
+impl DisposableRestoreTarget {
+    fn client(&self) -> Command {
         let mut command = Command::new("docker");
-        command.arg("exec").arg(container_name);
-        match backend {
+        command.args(["exec", "-i"]);
+        match self.backend {
             DbBackend::Postgres => {
-                command.args(["pg_isready", "-U", "postgres", "-d", database_name]);
+                command.args(["--user", "postgres", &self.container_name, "psql", "-XAtw",
+                    "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", &self.database_name]);
             }
             DbBackend::Mysql => {
-                command.args(["mysqladmin", "ping", "-h127.0.0.1", "-uroot", "-ppassword"]);
+                command.env("MYSQL_PWD", &self.password).args(["--user", "mysql", "-e", "MYSQL_PWD",
+                    &self.container_name, "mysql", "--protocol=socket", "--batch", "--skip-column-names",
+                    "--binary-mode", "-uroot"]).arg(format!("--database={}", self.database_name));
             }
             DbBackend::Sqlite => unreachable!(),
         }
 
-        if let Ok(output) = command.output()
-            && output.status.success()
-        {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        command
     }
 
-    bail!(
-        "timed out waiting for disposable {} restore target `{}`",
-        sql_dialect_name(backend),
-        container_name
-    )
+    fn scalar(&self, sql: &str) -> Result<i64> {
+        let flag = if self.backend == DbBackend::Postgres { "-c" } else { "-e" };
+        let output = self.client().args([flag, sql]).output()?;
+        if !output.status.success() { bail!("restore verification query failed"); }
+        Ok(std::str::from_utf8(&output.stdout)?.trim().parse()?)
+    }
 }
 
 fn restore_logical_dump_into_target(
@@ -1666,29 +1668,7 @@ fn restore_logical_dump_into_target(
 ) -> Result<()> {
     let dump_file = fs::File::open(dump_path)
         .with_context(|| format!("failed to open {}", dump_path.display()))?;
-    let mut command = Command::new("docker");
-    command.arg("exec").arg("-i").arg(&target.container_name);
-    match target.backend {
-        DbBackend::Postgres => {
-            let database_name =
-                target.database_url.rsplit('/').next().ok_or_else(|| {
-                    anyhow::anyhow!("restore target URL is missing a database name")
-                })?;
-            command.args([
-                "psql",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                database_name,
-            ]);
-        }
-        DbBackend::Mysql => {
-            command.args(["mysql", "-uroot", "-ppassword"]);
-        }
-        DbBackend::Sqlite => unreachable!(),
-    }
+    let mut command = target.client();
     command.stdin(Stdio::from(dump_file));
     run_command(command, "logical dump restore")?;
     Ok(())
@@ -1698,17 +1678,6 @@ fn cleanup_disposable_restore_target(target: &DisposableRestoreTarget) -> Result
     let mut command = Command::new("docker");
     command.arg("rm").arg("-f").arg(&target.container_name);
     run_command(command, "docker rm restore target")
-}
-
-fn reserve_local_port() -> Result<u16> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .context("failed to reserve a local port for restore verification")?;
-    let port = listener
-        .local_addr()
-        .context("failed to read reserved local port")?
-        .port();
-    drop(listener);
-    Ok(port)
 }
 
 fn build_backup_plan(service: &compiler::ServiceSpec) -> BackupPlan {
@@ -1785,7 +1754,7 @@ fn build_backup_plan(service: &compiler::ServiceSpec) -> BackupPlan {
         service_module: service.module_ident.to_string(),
         sql_dialect,
         runtime_engine,
-        default_database_url: compiler::default_service_database_url(service),
+        default_database_url: database_endpoint(&compiler::default_service_database_url(service)),
         resilience,
         summary,
         backup_guidance: build_backup_guidance(backend, &service.database),
@@ -1836,7 +1805,11 @@ fn prepare_artifact_directory(output: &Path, force: bool) -> Result<()> {
                 .with_context(|| format!("failed to remove {}", output.display()))?;
         }
     }
-    fs::create_dir_all(output).with_context(|| format!("failed to create {}", output.display()))
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(output).with_context(|| format!("failed to create {}", output.display()))
 }
 
 async fn snapshot_sqlite_database(pool: &DbPool, snapshot_path: &Path) -> Result<()> {
@@ -1853,30 +1826,18 @@ async fn count_schema_objects(pool: &DbPool) -> Result<i64> {
 }
 
 async fn count_schema_objects_for_backend(pool: &DbPool, backend: DbBackend) -> Result<i64> {
+    query_scalar::<sqlx::Any, i64>(schema_object_count_sql(backend))
+        .fetch_one(pool).await.context("failed to count database schema objects")
+}
+
+fn schema_object_count_sql(backend: DbBackend) -> &'static str {
     match backend {
-        DbBackend::Sqlite => {
-    query_scalar::<sqlx::Any, i64>(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'view', 'index', 'trigger') AND name NOT LIKE 'sqlite_%'",
-    )
-    .fetch_one(pool)
-    .await
-    .context("failed to count SQLite schema objects")
-        }
-        DbBackend::Postgres => query_scalar::<sqlx::Any, i64>(
-            "SELECT COUNT(*) FROM pg_class c \
+        DbBackend::Sqlite => "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'view', 'index', 'trigger') AND name NOT LIKE 'sqlite_%'",
+        DbBackend::Postgres => "SELECT COUNT(*) FROM pg_class c \
              JOIN pg_namespace n ON n.oid = c.relnamespace \
              WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') \
              AND c.relkind IN ('r', 'v', 'm', 'S', 'f')",
-        )
-        .fetch_one(pool)
-        .await
-        .context("failed to count Postgres schema objects"),
-        DbBackend::Mysql => query_scalar::<sqlx::Any, i64>(
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()",
-        )
-        .fetch_one(pool)
-        .await
-        .context("failed to count MySQL schema objects"),
+        DbBackend::Mysql => "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()",
     }
 }
 
@@ -1903,15 +1864,42 @@ fn load_snapshot_manifest(artifact: &Path) -> Result<(PathBuf, PathBuf, Snapshot
     } else {
         artifact.to_path_buf()
     };
-    let manifest_dir = manifest_path
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| anyhow::anyhow!("manifest path has no parent directory"))?;
+    let manifest_dir = manifest_path.parent().filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new(".")).to_path_buf();
+    if manifest_path.symlink_metadata()?.file_type().is_symlink() {
+        bail!("the backup manifest must be a regular file");
+    }
     let bytes = fs::read(&manifest_path)
         .with_context(|| format!("failed to read {}", manifest_path.display()))?;
     let manifest: SnapshotManifest = serde_json::from_slice(&bytes)
         .with_context(|| format!("failed to parse {}", manifest_path.display()))?;
+    let relative = checked_artifact_path(&manifest.artifact_file)?;
+    let root = manifest_dir.canonicalize()?;
+    let resolved = root.join(relative).canonicalize()?;
+    if !resolved.starts_with(&root) || !resolved.is_file() {
+        bail!("manifest artifact must be a file inside its backup directory");
+    }
     Ok((manifest_dir, manifest_path, manifest))
+}
+
+fn checked_artifact_path(name: &str) -> Result<&Path> {
+    if name.contains(['\\', ':']) || name.chars().any(char::is_control)
+        || name.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        bail!("invalid path in backup artifact");
+    }
+    Ok(Path::new(name))
+}
+
+#[cfg(feature = "backup-remote")]
+fn create_download_file(destination: &Dir, name: &str) -> Result<fs::File> {
+    use cap_std::fs::OpenOptions;
+    let relative = checked_artifact_path(name)?;
+    if let Some(parent) = relative.parent().filter(|path| !path.as_os_str().is_empty()) {
+        destination.create_dir_all(parent)?;
+    }
+    // Directory-relative resolution also confines symlinks during the open.
+    Ok(destination.open_with(relative, OpenOptions::new().write(true).create_new(true))?.into_std())
 }
 
 fn database_config_for_restore(base: &DatabaseConfig, restore_path: &Path) -> DatabaseConfig {
@@ -2216,7 +2204,7 @@ async fn query_postgres_in_recovery(
 ) -> Result<bool> {
     let pool = connect_database(database_url, config_path)
         .await
-        .with_context(|| format!("failed to connect to {database_url}"))?;
+        .context("failed to connect to the configured PostgreSQL database")?;
     let value = query_scalar::<sqlx::Any, bool>("SELECT pg_is_in_recovery()")
         .fetch_one(&pool)
         .await
@@ -2230,7 +2218,7 @@ async fn query_mysql_read_only_state(
 ) -> Result<bool> {
     let pool = connect_database(database_url, config_path)
         .await
-        .with_context(|| format!("failed to connect to {database_url}"))?;
+        .context("failed to connect to the configured MySQL database")?;
     let read_only = query_scalar::<sqlx::Any, i64>("SELECT @@global.read_only")
         .fetch_one(&pool)
         .await
@@ -2428,8 +2416,8 @@ fn build_doctor_report(
         service_module: service.module_ident.to_string(),
         sql_dialect: sql_dialect_name(backend).to_owned(),
         runtime_engine: runtime_engine_name(&service.database),
-        primary_database_url: primary_database_url.to_owned(),
-        read_database_url,
+        primary_database_url: database_endpoint(primary_database_url),
+        read_database_url: read_database_url.as_deref().map(database_endpoint),
         healthy,
         checks,
     }
@@ -2954,11 +2942,47 @@ mod tests {
         fs::write(root.join("manifest.json"), "{}").expect("manifest should write");
         fs::write(nested.join("snapshot.db"), "db").expect("snapshot should write");
 
-        let files = collect_artifact_files(&root).expect("artifact files should collect");
-        let relative_paths: Vec<_> = files.into_iter().map(|(_, path)| path).collect();
-        assert_eq!(relative_paths, vec!["manifest.json", "nested/snapshot.db"]);
+        let dir = super::Dir::open_ambient_dir(&root, super::ambient_authority()).unwrap();
+        let files = collect_artifact_files(&dir).expect("artifact files should collect");
+        assert_eq!(files, vec!["manifest.json", "nested/snapshot.db"]);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("snapshot.db", nested.join("link")).unwrap();
+            assert!(collect_artifact_files(&dir).is_err());
+        }
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn download_confines_relative_paths_and_preserves_existing_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = super::Dir::open_ambient_dir(root.path(), super::ambient_authority()).unwrap();
+        super::create_download_file(&dir, "nested/dump.sql").unwrap();
+        assert!(super::create_download_file(&dir, "nested/dump.sql").is_err());
+        for invalid in ["", ".", "..", "a/../b", "/root", "dir\\name", "C:/file", "a//b"] {
+            assert!(super::checked_artifact_path(invalid).is_err());
+        }
+        #[cfg(unix)]
+        {
+            let other = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(other.path(), root.path().join("link")).unwrap();
+            assert!(super::create_download_file(&dir, "link/dump.sql").is_err());
+            assert!(!other.path().join("dump.sql").exists());
+        }
+    }
+
+    #[test]
+    fn postgres_backup_settings_preserve_encoded_values_in_a_private_file() {
+        let file = super::postgres_service_file("postgres://fixture:a%2Bb@localhost:5439/test?sslmode=require").unwrap();
+        let settings = fs::read_to_string(file.path()).unwrap();
+        assert!(settings.lines().any(|line| line == "password=a+b"));
+        assert!(settings.lines().any(|line| line == "sslmode=require"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(file.path().metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
     }
 
     #[test]
@@ -3107,6 +3131,11 @@ mod tests {
                 .expect("snapshot should succeed");
         assert!(PathBuf::from(&result.manifest_path).is_file());
         assert!(PathBuf::from(&result.snapshot_path).is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&artifact_dir).unwrap().permissions().mode() & 0o077, 0);
+        }
 
         let verify = verify_backup_artifact(&artifact_dir)
             .await

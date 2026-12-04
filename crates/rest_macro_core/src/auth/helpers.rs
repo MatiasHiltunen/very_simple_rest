@@ -148,6 +148,12 @@ pub(crate) async fn enforce_auth_rate_limit(
     let rule = match scope {
         AuthRateLimitScope::Login => security.rate_limits.login,
         AuthRateLimitScope::Register => security.rate_limits.register,
+        AuthRateLimitScope::RecoveryEmail => Some(vsr_runtime::security::RateLimitRule {
+            requests: 5, window_seconds: 900,
+        }),
+        AuthRateLimitScope::RecoveryConfirm => Some(vsr_runtime::security::RateLimitRule {
+            requests: 10, window_seconds: 300,
+        }),
     }?;
 
     use vsr_runtime::auth::admission::{AuthAdmissionError, check_auth_rate_limit};
@@ -179,6 +185,9 @@ pub(crate) fn security_from_request(req: &HttpRequest) -> SecurityConfig {
 }
 
 pub(crate) fn auth_api_base_path_for_page(req: &HttpRequest, page_path: Option<&str>) -> String {
+    if page_path.is_some() && let Some(base) = req.app_data::<super::routing::AuthPageApiBase>() {
+        return base.0.to_owned();
+    }
     let scope_prefix = scope_prefix_from_request(req, page_path);
     if scope_prefix.is_empty() {
         "/auth".to_owned()

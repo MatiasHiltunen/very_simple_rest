@@ -64,7 +64,7 @@ pub use routing::{
     auth_api_routes_with_settings, auth_api_routes_with_settings_and_limiter, auth_routes,
     auth_routes_with_settings,
     public_auth_discovery_routes, public_auth_discovery_routes_with_settings, public_jwks_enabled,
-    register_builtin_auth_html_pages,
+    register_builtin_auth_html_pages, register_builtin_auth_html_pages_at,
 };
 
 // Re-export jwks handler

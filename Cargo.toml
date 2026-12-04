@@ -52,12 +52,12 @@ vsr-codegen = { path = "crates/vsr-codegen", version = "0.1.11" }
 vsr-ops = { path = "crates/vsr-ops", version = "0.1.11" }
 
 # ── Existing dependencies ───────────────────────────────────────────────
-actix-web = "4"
+actix-web = { version = "4.21", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "cookies-0_18", "unicode", "compat", "ws"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-native-tls", "any", "derive", "chrono", "json", "uuid", "rust_decimal"] }
 serde_json = "1.0"
 base64 = "0.23.1"
-jsonwebtoken = { version = "11.0.0", default-features = false, features = ["use_pem", "rust_crypto"] }
+jsonwebtoken = { version = "11.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 bcrypt = "0.19"
 chrono = { version = "0.4", features = ["serde"] }
 rust_decimal = "1.40"
@@ -79,7 +79,7 @@ env_logger = "0.11"
 tracing = "0.1"
 metrics = "0.24"
 actix-cors = "0.7"
-actix-files = "0.7.0"
+actix-files = "0.7.6"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 turso = "0.7.2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }

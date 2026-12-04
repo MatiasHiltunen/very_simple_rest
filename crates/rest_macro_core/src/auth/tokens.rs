@@ -26,6 +26,11 @@ fn database_error(error: sqlx::Error) -> AccountError {
 
 impl RecoveryRepository for Repository {
     type Transaction = Transaction;
+    async fn pending(&self, digest: &str, purpose: TokenPurpose) -> Result<Option<PendingToken>, AccountError> {
+        super::db_ops::load_pending_auth_token_by_digest(&self.0, digest, purpose)
+            .await
+            .map_err(database_error)
+    }
     async fn begin(&self) -> Result<Transaction, AccountError> {
         let backend = super::db_ops::detect_auth_backend(&self.0)
             .await
