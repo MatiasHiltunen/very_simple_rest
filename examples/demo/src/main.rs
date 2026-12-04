@@ -99,13 +99,14 @@ fn security_config() -> core::security::SecurityConfig {
                 requests: 5,
                 window_seconds: 300,
             }),
+            ..core::security::RateLimitSecurity::default()
         },
         access: core::security::AccessSecurity::default(),
         headers: core::security::HeaderSecurity {
             frame_options: Some(core::security::FrameOptions::Deny),
             content_type_options: true,
             referrer_policy: Some(core::security::ReferrerPolicy::StrictOriginWhenCrossOrigin),
-            hsts: None,
+            ..core::security::HeaderSecurity::default()
         },
         auth: auth::AuthSettings {
             issuer: Some("very_simple_rest_demo".to_owned()),

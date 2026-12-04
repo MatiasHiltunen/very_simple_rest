@@ -20,6 +20,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Async token verification
 - Rate limiting and security enhancements
 
+## [0.2.0] - 2026-12-04
+
+### Added
+
+- TypeScript service configuration and the FlagForge CTF example, including a worker-rendered background and organizer tools.
+- An Axum HTTP adapter for the shared runtime, alongside native Actix, and smaller crates for code generation and operations.
+- Transactional resource lifecycle hooks and batched read augmentations.
+
+### Security
+
+- Updated HTTP, JWT, database, and JavaScript dependencies.
+- Protected authorization fields after creation and added per-resource create limits.
+- Added cookie-only sessions with CSRF protection. Password reset links carry tokens in URL fragments, and recovery requests are rate limited.
+- Restricted FlagForge drafts and downloads by publication status. Enforced team capacity and score counters in the database.
+- Confined backup artifacts to their intended paths and kept database credentials out of logs and command arguments.
+
+### Upgrade notes
+
+- The workspace requires Rust 1.94.1 or later. Rust clients that construct security settings directly can use the defaults for new fields.
+- Actix serves HTTP/1.1. Configure public HTTP/2 on the reverse proxy for Actix deployments.
+- Apply the bundled FlagForge migrations before starting the new binary on an existing database. The example uses its session cookie for browser authentication.
+
 ## [0.1.11] - 2026-04-15
 
 ### Added

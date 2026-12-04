@@ -194,7 +194,7 @@ pub enum SessionCookieSameSite {
 /// Authentication session cookie and CSRF settings.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SessionCookieSettings {
-    /// Deliver the bearer credential exclusively through the HttpOnly cookie.
+    /// Deliver the bearer credential exclusively through the `HttpOnly` cookie.
     #[serde(default)]
     pub cookie_only: bool,
     /// Session cookie name.

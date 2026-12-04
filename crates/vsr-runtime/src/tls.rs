@@ -91,16 +91,17 @@ pub(crate) fn load_rustls_from_paths(paths: &ResolvedTlsPaths) -> Result<rustls:
     let certs = load_certificates(&paths.cert_path)?;
     let key = load_private_key(&paths.key_path)?;
 
-    let builder = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|error| {
-        Error::new(
-            ErrorKind::InvalidData,
-            format!("failed to configure TLS protocol versions: {error}"),
-        )
-    })?;
+    // Keep the crypto provider explicitly enabled by the workspace's TLS feature.
+    #[allow(deprecated, reason = "The native TLS configuration uses the ring provider")]
+    let provider = rustls::crypto::ring::default_provider();
+    let builder = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| {
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("failed to configure TLS protocol versions: {error}"),
+            )
+        })?;
 
     builder
         .with_no_client_auth()
