@@ -3240,8 +3240,11 @@ resources: [
     fn expand_server_code_cms_matches_snapshot() {
         let root = test_root();
         let cms = root.join("cms");
-        // Expansion checks the configured mount paths without serving their contents.
-        fs::create_dir_all(cms.join("web/dist/assets")).expect("static fixture should exist");
+        // Expansion resolves both the static directories and the SPA index.
+        let dist = cms.join("web/dist");
+        fs::create_dir_all(dist.join("assets")).expect("static fixture should exist");
+        fs::copy(example_path("cms/web/index.html"), dist.join("index.html"))
+            .expect("CMS index should copy");
         let input = cms.join("api.eon");
         fs::copy(example_path("cms/api.eon"), &input).expect("CMS config should copy");
         assert_expanded_output_matches_snapshot(&input, "cms_api_summary.txt", &root);
