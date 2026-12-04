@@ -2245,6 +2245,13 @@ mod tests {
             .join(name)
     }
 
+    fn copy_fixture(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().expect("fixture directory should create");
+        let input = directory.path().join(name);
+        fs::copy(fixture_path(name), &input).expect("service fixture should copy");
+        (directory, input)
+    }
+
     fn unique_sqlite_url(prefix: &str) -> String {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2304,24 +2311,28 @@ mod tests {
         fixture_name: &str,
         include_builtin_auth: bool,
     ) -> (Arc<DynamicService>, NativeServeState) {
-        build_test_state_with_neutral(fixture_name, include_builtin_auth, None).await
+        build_test_state_with_neutral(&fixture_path(fixture_name), include_builtin_auth, None)
+            .await
     }
 
     async fn build_test_state_with_neutral(
-        fixture_name: &str,
+        input: &Path,
         include_builtin_auth: bool,
         neutral_crud_resource: Option<&str>,
     ) -> (Arc<DynamicService>, NativeServeState) {
-        let input = fixture_path(fixture_name);
         let mut service =
-            compiler::load_service_from_path(&input).expect("fixture service should load");
-        let isolated_db_path = unique_sqlite_path(fixture_name.trim_end_matches(".eon"));
+            compiler::load_service_from_path(input).expect("fixture service should load");
+        let fixture_name = input
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("fixture");
+        let isolated_db_path = unique_sqlite_path(fixture_name);
         if let rest_macro_core::database::DatabaseEngine::TursoLocal(engine) =
             &mut service.database.engine
         {
             engine.path = isolated_db_path.display().to_string();
         }
-        let base_dir = service_base_dir_from_config_path(&input);
+        let base_dir = service_base_dir_from_config_path(input);
         let database_config = resolve_database_config(&service.database, &base_dir);
 
         prepare_database_engine(&database_config)
@@ -2334,7 +2345,7 @@ mod tests {
         ) {
             format!("sqlite:{}?mode=rwc", isolated_db_path.display())
         } else {
-            unique_sqlite_url(fixture_name.trim_end_matches(".eon"))
+            unique_sqlite_url(fixture_name)
         };
         let pool = DbPool::connect_with_config(&database_url, &database_config)
             .await
@@ -2395,8 +2406,12 @@ mod tests {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
         for selected in [None, Some("note")] {
-            let (dynamic_service, state) =
-                build_test_state_with_neutral("neutral_text_api.eon", false, selected).await;
+            let (dynamic_service, state) = build_test_state_with_neutral(
+                &fixture_path("neutral_text_api.eon"),
+                false,
+                selected,
+            )
+            .await;
             let app = test::init_service(
                 App::new()
                     .app_data(web::Data::new(state.pool.clone()))
@@ -2555,8 +2570,12 @@ mod tests {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
         for selected in [None, Some("note")] {
-            let (dynamic_service, state) =
-                build_test_state_with_neutral("neutral_text_validated_api.eon", false, selected).await;
+            let (dynamic_service, state) = build_test_state_with_neutral(
+                &fixture_path("neutral_text_validated_api.eon"),
+                false,
+                selected,
+            )
+            .await;
             let app = test::init_service(
                 App::new()
                     .app_data(web::Data::new(state.pool.clone()))
@@ -2635,8 +2654,12 @@ mod tests {
         }
         let mut responses = Vec::new();
         for selected in [None, Some("note")] {
-            let (dynamic_service, state) =
-                build_test_state_with_neutral("neutral_text_query_api.eon", false, selected).await;
+            let (dynamic_service, state) = build_test_state_with_neutral(
+                &fixture_path("neutral_text_query_api.eon"),
+                false,
+                selected,
+            )
+            .await;
             query("INSERT INTO note (title_text) VALUES ('Alpha'), ('beta'), ('A_foo'), ('100%')")
                 .execute(&state.pool)
                 .await
@@ -2733,7 +2756,7 @@ mod tests {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
         let (dynamic_service, state) =
-            build_test_state_with_neutral("neutral_text_api.eon", true, Some("note")).await;
+            build_test_state_with_neutral(&fixture_path("neutral_text_api.eon"), true, Some("note")).await;
         state
             .pool
             .execute_batch(&auth::auth_migration_sql(auth::AuthDbBackend::Sqlite))
@@ -5631,19 +5654,14 @@ mod tests {
         unsafe {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
-        let file_name = format!(
-            "native-storage-{}.txt",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("time should be monotonic enough")
-                .as_nanos()
-        );
-        let uploads_dir = fixture_path("var/uploads");
+        let (directory, input) = copy_fixture("storage_public_api.eon");
+        let uploads_dir = directory.path().join("var/uploads");
         fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
-        let file_path = uploads_dir.join(&file_name);
-        fs::write(&file_path, b"hello native storage").expect("fixture object should write");
+        let file_name = "native-storage.txt";
+        fs::write(uploads_dir.join(file_name), b"hello native storage")
+            .expect("fixture object should write");
 
-        let (dynamic_service, _) = build_test_state("storage_public_api.eon", false).await;
+        let (dynamic_service, _) = build_test_state_with_neutral(&input, false, None).await;
         let app = test::init_service(App::new().configure({
             let dynamic_service = dynamic_service.clone();
             move |cfg| {
@@ -5669,8 +5687,6 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = test::read_body(response).await;
         assert_eq!(body.as_ref(), b"hello native storage");
-
-        let _ = fs::remove_file(file_path);
     }
 
     #[actix_web::test]
@@ -5681,10 +5697,9 @@ mod tests {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
 
-        let uploads_dir = fixture_path("var/uploads");
-        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
-
-        let (dynamic_service, state) = build_test_state("storage_upload_api.eon", false).await;
+        let (directory, input) = copy_fixture("storage_upload_api.eon");
+        let uploads_dir = directory.path().join("var/uploads");
+        let (dynamic_service, state) = build_test_state_with_neutral(&input, false, None).await;
         let app = test::init_service(
             App::new().service(build_api_scope(dynamic_service.clone(), state.clone())),
         )
@@ -5725,7 +5740,6 @@ mod tests {
             stored_path.is_file(),
             "uploaded object should exist on disk"
         );
-        let _ = fs::remove_file(stored_path);
     }
 
     #[actix_web::test]
@@ -5735,11 +5749,9 @@ mod tests {
             std::env::set_var("TURSO_ENCRYPTION_KEY", TEST_TURSO_KEY);
         }
 
-        let uploads_dir = fixture_path("var/s3-uploads");
-        let _ = fs::remove_dir_all(&uploads_dir);
-        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
-
-        let (dynamic_service, _) = build_test_state("storage_s3_compat_api.eon", false).await;
+        let (directory, input) = copy_fixture("storage_s3_compat_api.eon");
+        let uploads_dir = directory.path().join("var/s3-uploads");
+        let (dynamic_service, _) = build_test_state_with_neutral(&input, false, None).await;
         let app = test::init_service(App::new().configure({
             let dynamic_service = dynamic_service.clone();
             move |cfg| {
@@ -5800,8 +5812,6 @@ mod tests {
         let delete_response = test::call_service(&app, delete_request).await;
         assert_eq!(delete_response.status(), StatusCode::NO_CONTENT);
         assert!(!uploads_dir.join("assets/logo.txt").exists());
-
-        let _ = fs::remove_dir_all(&uploads_dir);
     }
 
     #[actix_web::test]
