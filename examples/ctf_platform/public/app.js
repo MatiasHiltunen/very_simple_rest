@@ -393,11 +393,84 @@ const viewLists = {
   scoreboard: ["challenges", "registrations"],
   teams: ["teamMembers", "registrations"],
   account: ["challenges"],
-  organizer: Object.keys(viewCollections),
+  organizer: [],
 };
 
+const organizerTabLists = {
+  analytics: ["challenges", "registrations", "secrets"],
+  integrity: ["challenges", "teamMembers", "registrations", "adminUsers"],
+  users: ["teamMembers", "adminUsers"],
+  squads: ["teamMembers", "registrations", "teamInvites", "adminUsers"],
+  overview: ["registrations"],
+  "create-event": [],
+  "create-challenge": ["challenges"],
+  challenges: ["challenges", "secrets"],
+  comms: ["announcements", "challenges"],
+};
+
+let challengeDetailCache = new Map();
+let lastSyncFingerprint = "";
+let backgroundStarter = null;
+
+function getChallengeDetailCached(challengeId) {
+  const id = Number(challengeId);
+  if (!challengeDetailCache.has(id)) {
+    const req = getChallenge(client, {
+      path: { id },
+      query: { context: "detail" },
+    }).catch((error) => {
+      challengeDetailCache.delete(id);
+      throw error;
+    });
+    challengeDetailCache.set(id, req);
+  }
+  return challengeDetailCache.get(id);
+}
+
+function prefetchChallengeDetail(challengeId) {
+  if (!challengeId || challengeDetailCache.has(Number(challengeId))) return;
+  const run = () => {
+    getChallengeDetailCached(challengeId).catch(() => {});
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(run, { timeout: 600 });
+  } else {
+    setTimeout(run, 120);
+  }
+}
+
+function computeStateFingerprint() {
+  const sumIds = (arr, extra) => {
+    if (!arr || !arr.length) return "0";
+    const first = arr[0];
+    const last = arr[arr.length - 1];
+    return `${arr.length}:${first?.id ?? ""}:${last?.id ?? ""}:${extra ? extra(arr) : ""}`;
+  };
+  return [
+    state.account?.id ?? "",
+    state.account?.email_verified ? 1 : 0,
+    state.publishedCount,
+    state.memberCount,
+    sumIds(state.events, (a) => a.map((e) => `${e.status}:${e.published_challenges}:${e.registered_teams}`).join(",")),
+    sumIds(state.teams, (a) => a.map((t) => `${t.total_solves}:${t.member_count}`).join(",")),
+    sumIds(state.solves, (a) => a.reduce((s, x) => s + Number(x.awarded_points || 0), 0)),
+    sumIds(state.challenges, (a) => a.map((c) => `${c.status}:${c.points}:${c.solve_count}:${c.file_count ?? 0}`).join(",")),
+    sumIds(state.registrations),
+    sumIds(state.teamMembers),
+    sumIds(state.announcements),
+    sumIds(state.secrets),
+    sumIds(state.adminUsers, (a) => a.map((u) => `${u.role}:${u.email_verified ? 1 : 0}`).join(",")),
+    state.selectedEventDetail?.id ?? "",
+    state.selectedEventDetail?.announcements?.length ?? 0,
+  ].join("|");
+}
+
 function loadViewData(view) {
-  const keys = new Set(viewLists[view]);
+  const keys = new Set(
+    view === "organizer"
+      ? organizerTabLists[state.orgTab] || organizerTabLists.analytics
+      : viewLists[view] || []
+  );
   if (state.account) {
     keys.add("teamMembers"); // The signed-in navigation includes the active team.
     if (view === "events" || view === "challenges") keys.add("registrations");
@@ -412,7 +485,7 @@ async function renderLoadedView() {
   const version = ++renderVersion;
   const view = state.view;
   const panel = document.getElementById(`view-${view}`);
-  if (!panel.hasChildNodes()) panel.textContent = "Loading…";
+  if (!panel.hasChildNodes()) panel.innerHTML = renderSkeletonCards(3);
   try {
     await overviewReady;
     if (version !== renderVersion) return;
@@ -422,6 +495,7 @@ async function renderLoadedView() {
     }
     await loadViewData(view);
     if (version !== renderVersion) return;
+    lastSyncFingerprint = computeStateFingerprint();
     if (refreshChrome) {
       renderChrome();
       refreshChrome = false;
@@ -437,10 +511,28 @@ async function renderLoadedView() {
 
 function refreshAllData() {
   dataRequests = new Map();
+  challengeDetailCache = new Map();
   refreshChrome = true;
   clearPreviousSession();
   overviewReady = loadOverview(dataRequests);
   return renderLoadedView();
+}
+
+async function pollLiveSync() {
+  const prevFingerprint = lastSyncFingerprint || computeStateFingerprint();
+  const requests = new Map();
+  dataRequests = requests;
+  challengeDetailCache = new Map();
+  overviewReady = loadOverview(requests);
+  await overviewReady;
+  if (requests !== dataRequests) return;
+  await loadViewData(state.view);
+  if (requests !== dataRequests) return;
+  const nextFingerprint = computeStateFingerprint();
+  if (nextFingerprint === prevFingerprint) return;
+  lastSyncFingerprint = nextFingerprint;
+  renderChrome();
+  renderCurrentView();
 }
 
 function syncCurrentHash({ replace = false } = {}) {
@@ -498,11 +590,16 @@ function applyGpuToggleUi() {
 function startBackgroundTimers() {
   if (countdownTimer) clearInterval(countdownTimer);
   countdownTimer = setInterval(() => {
+    if (document.hidden) return;
+    const pills = document.querySelectorAll("[data-countdown-event]");
+    if (!pills.length) return;
     const now = Date.now();
-    document.querySelectorAll("[data-countdown-event]").forEach((el) => {
-      const evId = Number(el.dataset.countdownEvent);
-      const ev = state.events.find((e) => e.id === evId);
-      if (ev) el.textContent = formatEventCountdown(ev, now);
+    const evById = new Map(state.events.map((e) => [e.id, e]));
+    pills.forEach((el) => {
+      const ev = evById.get(Number(el.dataset.countdownEvent));
+      if (!ev) return;
+      const nextText = formatEventCountdown(ev, now);
+      if (el.textContent !== nextText) el.textContent = nextText;
     });
   }, 1000);
 
@@ -511,7 +608,7 @@ function startBackgroundTimers() {
     if (!state.liveSync || document.hidden || isModalOpen()) return;
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    refreshAllData().catch(() => {});
+    pollLiveSync().catch(() => {});
   }, 15_000);
 }
 
@@ -1404,10 +1501,7 @@ function renderChallengesView() {
 async function openChallengeModal(challengeId) {
   let detail;
   try {
-    detail = await getChallenge(client, {
-      path: { id: challengeId },
-      query: { context: "detail" },
-    });
+    detail = await getChallengeDetailCached(challengeId);
   } catch (error) {
     showToast(apiErrorMessage(error, "Could not load challenge"), "error");
     return;
@@ -1442,6 +1536,7 @@ async function openChallengeModal(challengeId) {
   const navIdx = navIds.indexOf(detail.id);
   const prevId = navIdx > 0 ? navIds[navIdx - 1] : null;
   const nextId = navIdx >= 0 && navIdx < navIds.length - 1 ? navIds[navIdx + 1] : null;
+  if (nextId) prefetchChallengeDetail(nextId);
 
   activeChallengeModalId = detail.id;
   if (state.view === "challenges") syncCurrentHash({ replace: true });
@@ -2809,8 +2904,21 @@ function renderAccountView() {
 
 /* ──────────────────────── Anti-Cheat & Integrity Engine ─────────────────────── */
 
+let integrityMemo = null;
+
 function computeIntegrityReport(scopedSolves, scopedRegs) {
-  return runIntegrityReport({
+  if (
+    integrityMemo &&
+    integrityMemo.solves === scopedSolves &&
+    integrityMemo.regs === scopedRegs &&
+    integrityMemo.adminUsers === state.adminUsers &&
+    integrityMemo.teams === state.teams &&
+    integrityMemo.teamMembers === state.teamMembers &&
+    integrityMemo.challenges === state.challenges
+  ) {
+    return integrityMemo.report;
+  }
+  const report = runIntegrityReport({
     scopedSolves,
     scopedRegs,
     adminUsers: state.adminUsers,
@@ -2818,6 +2926,16 @@ function computeIntegrityReport(scopedSolves, scopedRegs) {
     teamMembers: state.teamMembers,
     challenges: state.challenges,
   });
+  integrityMemo = {
+    solves: scopedSolves,
+    regs: scopedRegs,
+    adminUsers: state.adminUsers,
+    teams: state.teams,
+    teamMembers: state.teamMembers,
+    challenges: state.challenges,
+    report,
+  };
+  return report;
 }
 
 /* ──────────────────────────── Lab Studio / Organizer View ──────────────────────────── */
@@ -2845,12 +2963,12 @@ function renderOrganizerView() {
       id: "integrity",
       label: `ANTI-CHEAT${integrity.alerts.length ? ` (${integrity.alerts.length})` : ""}`,
     },
-    { id: "users", label: `USERS (${state.adminUsers.length})` },
+    { id: "users", label: state.adminUsers.length ? `USERS (${state.adminUsers.length})` : "USERS" },
     { id: "squads", label: `SQUADS (${state.teams.length})` },
     { id: "overview", label: `OPERATIONS (${state.events.length})` },
     { id: "create-event", label: "+ NEW EVENT" },
     { id: "create-challenge", label: "+ NEW TARGET" },
-    { id: "challenges", label: `TARGETS (${state.challenges.length})` },
+    { id: "challenges", label: `TARGETS (${state.challenges.length || state.publishedCount})` },
     { id: "comms", label: `COMMS & AUDIT` },
   ];
 
@@ -2981,18 +3099,26 @@ function renderOrganizerView() {
       }
     `;
   } else if (state.orgTab === "users") {
-    const q = state.filters.userSearch.trim().toLowerCase();
-    const visibleUsers = state.adminUsers.filter((u) => {
-      const role = (u.role || u.roles?.[0] || "user").toLowerCase();
-      if (state.filters.userRole !== "all" && role !== state.filters.userRole) return false;
-      if (state.filters.userVerified === "verified" && !u.email_verified) return false;
-      if (state.filters.userVerified === "unverified" && u.email_verified) return false;
-      if (q) {
-        const hay = `${u.id} ${u.email} ${role}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+    const teamById = new Map(state.teams.map((t) => [t.id, t]));
+    const membershipsByUser = new Map();
+    for (const m of state.teamMembers) {
+      let arr = membershipsByUser.get(m.user_id);
+      if (!arr) {
+        arr = [];
+        membershipsByUser.set(m.user_id, arr);
       }
-      return true;
-    });
+      arr.push(m);
+    }
+    const solveStatsByUser = new Map();
+    for (const s of state.solves) {
+      let st = solveStatsByUser.get(s.user_id);
+      if (!st) {
+        st = { count: 0, pts: 0 };
+        solveStatsByUser.set(s.user_id, st);
+      }
+      st.count += 1;
+      st.pts += Number(s.awarded_points || 0);
+    }
 
     bodyHtml = `
       <div class="hud-panel" style="margin-bottom:1.35rem;">
@@ -3056,82 +3182,103 @@ function renderOrganizerView() {
               <th>Controls</th>
             </tr>
           </thead>
-          <tbody>
-            ${
-              visibleUsers.length === 0
-                ? `<tr><td colspan="7" class="text-muted">No operator accounts match current filters.</td></tr>`
-                : visibleUsers
-                    .map((u) => {
-                      const role = (u.role || u.roles?.[0] || "user").toLowerCase();
-                      const isSelf = u.id === currentUserId();
-                      const memberships = state.teamMembers.filter((m) => m.user_id === u.id);
-                      const userTeams = memberships
-                        .map((m) => state.teams.find((t) => t.id === m.team_id))
-                        .filter(Boolean);
-                      const userSolves = state.solves.filter((s) => s.user_id === u.id);
-                      const userPts = userSolves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
-                      return `
-                        <tr>
-                          <td class="mono">#${u.id}</td>
-                          <td>
-                            <strong>${escapeHtml(u.email)}</strong>
-                            ${isSelf ? ' <span class="badge badge-info">YOU</span>' : ""}
-                            <div class="mono small text-muted">Joined ${formatDate(u.created_at)}</div>
-                          </td>
-                          <td><span class="badge ${role === "admin" ? "badge-admin" : "badge-muted"}">${escapeHtml(
-                        role.toUpperCase()
-                      )}</span></td>
-                          <td><span class="badge ${u.email_verified ? "badge-solved" : "badge-upcoming"}">${
-                        u.email_verified ? "VERIFIED" : "UNVERIFIED"
-                      }</span></td>
-                          <td>
-                            ${
-                              userTeams.length === 0
-                                ? '<span class="small text-muted">—</span>'
-                                : userTeams
-                                    .map((t) => `<span class="badge badge-muted">[${escapeHtml(t.tag)}]</span>`)
-                                    .join(" ")
-                            }
-                          </td>
-                          <td class="mono small">${userSolves.length}S &middot; <strong style="color:var(--amber-bright);">${userPts}p</strong></td>
-                          <td>
-                            <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
-                              <button class="btn btn-sm" data-admin-toggle-verify="${u.id}" data-next-verified="${
-                        u.email_verified ? "0" : "1"
-                      }">${u.email_verified ? "Unverify" : "Verify"}</button>
-                              ${
-                                !u.email_verified
-                                  ? `<button class="btn btn-sm" data-admin-resend-verify="${u.id}">Resend</button>`
-                                  : ""
-                              }
-                              ${
-                                !isSelf
-                                  ? `<button class="btn btn-sm" data-admin-set-role="${u.id}" data-next-role="${
-                                      role === "admin" ? "user" : "admin"
-                                    }">${role === "admin" ? "Demote" : "Make Admin"}</button>
-                                     <button class="btn btn-sm btn-danger" data-admin-delete-user="${u.id}" data-user-email="${escapeHtml(
-                                      u.email
-                                    )}">Delete</button>`
-                                  : ""
-                              }
-                            </div>
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join("")
-            }
+          <tbody id="admin-users-tbody">
+            <tr id="admin-users-empty" class="is-hidden"><td colspan="7" class="text-muted">No operator accounts match current filters.</td></tr>
+            ${state.adminUsers
+              .map((u) => {
+                const role = (u.role || u.roles?.[0] || "user").toLowerCase();
+                const isSelf = u.id === currentUserId();
+                const memberships = membershipsByUser.get(u.id) || [];
+                const userTeams = memberships.map((m) => teamById.get(m.team_id)).filter(Boolean);
+                const solveStat = solveStatsByUser.get(u.id) || { count: 0, pts: 0 };
+                return `
+                  <tr data-user-row data-user-role="${escapeHtml(role)}" data-user-ver="${
+                    u.email_verified ? "verified" : "unverified"
+                  }" data-user-search="${escapeHtml(`${u.id} ${u.email} ${role}`.toLowerCase())}">
+                    <td class="mono">#${u.id}</td>
+                    <td>
+                      <strong>${escapeHtml(u.email)}</strong>
+                      ${isSelf ? ' <span class="badge badge-info">YOU</span>' : ""}
+                      <div class="mono small text-muted">Joined ${formatDate(u.created_at)}</div>
+                    </td>
+                    <td><span class="badge ${role === "admin" ? "badge-admin" : "badge-muted"}">${escapeHtml(
+                  role.toUpperCase()
+                )}</span></td>
+                    <td><span class="badge ${u.email_verified ? "badge-solved" : "badge-upcoming"}">${
+                  u.email_verified ? "VERIFIED" : "UNVERIFIED"
+                }</span></td>
+                    <td>
+                      ${
+                        userTeams.length === 0
+                          ? '<span class="small text-muted">—</span>'
+                          : userTeams
+                              .map((t) => `<span class="badge badge-muted">[${escapeHtml(t.tag)}]</span>`)
+                              .join(" ")
+                      }
+                    </td>
+                    <td class="mono small">${solveStat.count}S &middot; <strong style="color:var(--amber-bright);">${solveStat.pts}p</strong></td>
+                    <td>
+                      <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                        <button class="btn btn-sm" data-admin-toggle-verify="${u.id}" data-next-verified="${
+                  u.email_verified ? "0" : "1"
+                }">${u.email_verified ? "Unverify" : "Verify"}</button>
+                        ${
+                          !u.email_verified
+                            ? `<button class="btn btn-sm" data-admin-resend-verify="${u.id}">Resend</button>`
+                            : ""
+                        }
+                        ${
+                          !isSelf
+                            ? `<button class="btn btn-sm" data-admin-set-role="${u.id}" data-next-role="${
+                                role === "admin" ? "user" : "admin"
+                              }">${role === "admin" ? "Demote" : "Make Admin"}</button>
+                               <button class="btn btn-sm btn-danger" data-admin-delete-user="${u.id}" data-user-email="${escapeHtml(
+                                u.email
+                              )}">Delete</button>`
+                            : ""
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              })
+              .join("")}
           </tbody>
         </table>
       </div>
     `;
   } else if (state.orgTab === "squads") {
-    const q = state.filters.squadSearch.trim().toLowerCase();
-    const visibleSquads = state.teams.filter((t) => {
-      if (!q) return true;
-      return `${t.name} ${t.tag} ${t.affiliation || ""}`.toLowerCase().includes(q);
-    });
     const userById = new Map(state.adminUsers.map((u) => [u.id, u]));
+    const eventById = new Map(state.events.map((e) => [e.id, e]));
+    const inviteByTeam = new Map(state.teamInvites.map((i) => [i.team_id, i]));
+    const membersByTeam = new Map();
+    for (const m of state.teamMembers) {
+      let arr = membersByTeam.get(m.team_id);
+      if (!arr) {
+        arr = [];
+        membersByTeam.set(m.team_id, arr);
+      }
+      arr.push(m);
+    }
+    const regsByTeam = new Map();
+    for (const r of state.registrations) {
+      let arr = regsByTeam.get(r.team_id);
+      if (!arr) {
+        arr = [];
+        regsByTeam.set(r.team_id, arr);
+      }
+      arr.push(r);
+    }
+    const solveStatsByTeam = new Map();
+    for (const s of state.solves) {
+      let st = solveStatsByTeam.get(s.team_id);
+      if (!st) {
+        st = { count: 0, pts: 0 };
+        solveStatsByTeam.set(s.team_id, st);
+      }
+      st.count += 1;
+      st.pts += Number(s.awarded_points || 0);
+    }
 
     bodyHtml = `
       <div class="filters-bar">
@@ -3141,102 +3288,100 @@ function renderOrganizerView() {
         <button class="btn btn-sm" id="btn-admin-refresh-analytics">Refresh</button>
       </div>
 
-      ${
-        visibleSquads.length === 0
-          ? `<div class="empty-state">No squads match current search.</div>`
-          : `<div class="grid-cards">
-               ${visibleSquads
-                 .map((team) => {
-                   const members = state.teamMembers.filter((m) => m.team_id === team.id);
-                   const regs = state.registrations.filter((r) => r.team_id === team.id);
-                   const teamSolves = state.solves.filter((s) => s.team_id === team.id);
-                   const pts = teamSolves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
-                   const invite = state.teamInvites.find((i) => i.team_id === team.id);
-                   const captain = userById.get(team.captain_user_id);
-                   return `
-                     <article class="card">
-                       <div class="card-top">
-                         <div>
-                           <h3 class="card-title">[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}</h3>
-                           <div class="card-meta" style="margin-top:0.25rem;">
-                             <span>CAPTAIN: ${escapeHtml(captain?.email || `User #${team.captain_user_id}`)}</span>
-                           </div>
-                         </div>
-                         <span class="points-tag">${pts} PTS</span>
-                       </div>
+      <div id="admin-squads-empty" class="empty-state is-hidden">No squads match current search.</div>
+      <div id="admin-squads-grid" class="grid-cards">
+        ${state.teams
+          .map((team) => {
+            const members = membersByTeam.get(team.id) || [];
+            const regs = regsByTeam.get(team.id) || [];
+            const solveStat = solveStatsByTeam.get(team.id) || { count: 0, pts: 0 };
+            const invite = inviteByTeam.get(team.id);
+            const captain = userById.get(team.captain_user_id);
+            return `
+              <article class="card" data-squad-card data-squad-search="${escapeHtml(
+                `${team.name} ${team.tag} ${team.affiliation || ""}`.toLowerCase()
+              )}">
+                <div class="card-top">
+                  <div>
+                    <h3 class="card-title">[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}</h3>
+                    <div class="card-meta" style="margin-top:0.25rem;">
+                      <span>CAPTAIN: ${escapeHtml(captain?.email || `User #${team.captain_user_id}`)}</span>
+                    </div>
+                  </div>
+                  <span class="points-tag">${solveStat.pts} PTS</span>
+                </div>
 
-                       <div class="card-meta">
-                         <span>${members.length} OPS</span>
-                         <span>&middot;</span>
-                         <span>${teamSolves.length} SOLVES</span>
-                         <span>&middot;</span>
-                         <span>${regs.length} EVENT LINK${regs.length === 1 ? "" : "S"}</span>
-                       </div>
+                <div class="card-meta">
+                  <span>${members.length} OPS</span>
+                  <span>&middot;</span>
+                  <span>${solveStat.count} SOLVES</span>
+                  <span>&middot;</span>
+                  <span>${regs.length} EVENT LINK${regs.length === 1 ? "" : "S"}</span>
+                </div>
 
-                       ${
-                         invite
-                           ? `<div class="code-box">
-                               <span>KEY: <strong>${escapeHtml(invite.code)}</strong></span>
-                               <div style="display:flex; gap:0.35rem;">
-                                 <button class="btn btn-sm" data-admin-copy-invite="${escapeHtml(invite.code)}">Copy</button>
-                                 <button class="btn btn-sm" data-admin-rotate-invite="${invite.id}" data-team-id="${team.id}" data-captain-id="${team.captain_user_id}">Rotate</button>
-                               </div>
-                             </div>`
-                           : ""
-                       }
+                ${
+                  invite
+                    ? `<div class="code-box">
+                        <span>KEY: <strong>${escapeHtml(invite.code)}</strong></span>
+                        <div style="display:flex; gap:0.35rem;">
+                          <button class="btn btn-sm" data-admin-copy-invite="${escapeHtml(invite.code)}">Copy</button>
+                          <button class="btn btn-sm" data-admin-rotate-invite="${invite.id}" data-team-id="${team.id}" data-captain-id="${team.captain_user_id}">Rotate</button>
+                        </div>
+                      </div>`
+                    : ""
+                }
 
-                       <div>
-                         <div class="micro-label">ROSTER (CLICK &times; TO REMOVE)</div>
-                         <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
-                           ${
-                             members.length === 0
-                               ? '<span class="small text-muted">No members</span>'
-                               : members
-                                   .map((m) => {
-                                     const mu = userById.get(m.user_id);
-                                     return `
-                                       <span class="member-chip" title="${escapeHtml(mu?.email || `User #${m.user_id}`)}">
-                                         ${escapeHtml(m.handle)} (${escapeHtml(m.role)})
-                                         <button type="button" class="chip-remove" data-admin-kick-member="${m.id}" title="Remove from squad">&times;</button>
-                                       </span>
-                                     `;
-                                   })
-                                   .join("")
+                <div>
+                  <div class="micro-label">ROSTER (CLICK &times; TO REMOVE)</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
+                    ${
+                      members.length === 0
+                        ? '<span class="small text-muted">No members</span>'
+                        : members
+                            .map((m) => {
+                              const mu = userById.get(m.user_id);
+                              return `
+                                <span class="member-chip" title="${escapeHtml(mu?.email || `User #${m.user_id}`)}">
+                                  ${escapeHtml(m.handle)} (${escapeHtml(m.role)})
+                                  <button type="button" class="chip-remove" data-admin-kick-member="${m.id}" title="Remove from squad">&times;</button>
+                                </span>
+                              `;
+                            })
+                            .join("")
+                    }
+                  </div>
+                </div>
+
+                <div>
+                  <div class="micro-label">EVENT REGISTRATIONS (CLICK &times; TO UNREGISTER)</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
+                    ${
+                      regs.length === 0
+                        ? '<span class="small text-muted">No active registrations</span>'
+                        : regs
+                            .map((r) => {
+                              const ev = eventById.get(r.event_id);
+                              return `
+                                <span class="member-chip">
+                                  ${escapeHtml(ev?.title || `Event #${r.event_id}`)}
+                                  <button type="button" class="chip-remove" data-admin-del-reg="${r.id}" title="Remove registration">&times;</button>
+                                </span>
+                              `;
+                            })
+                            .join("")
                            }
                          </div>
                        </div>
 
-                       <div>
-                         <div class="micro-label">EVENT REGISTRATIONS (CLICK &times; TO UNREGISTER)</div>
-                         <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
-                           ${
-                             regs.length === 0
-                               ? '<span class="small text-muted">No active registrations</span>'
-                               : regs
-                                   .map((r) => {
-                                     const ev = state.events.find((e) => e.id === r.event_id);
-                                     return `
-                                       <span class="member-chip">
-                                         ${escapeHtml(ev?.title || `Event #${r.event_id}`)}
-                                         <button type="button" class="chip-remove" data-admin-del-reg="${r.id}" title="Remove registration">&times;</button>
-                                       </span>
-                                     `;
-                                   })
-                                   .join("")
-                           }
-                         </div>
-                       </div>
-
-                       <div class="card-actions">
-                         <button class="btn btn-sm" data-open-dossier="${team.id}">Squad Dossier</button>
-                         <button class="btn btn-sm btn-danger" data-admin-disband-team="${team.id}">Disband Squad</button>
-                       </div>
-                     </article>
-                   `;
-                 })
-                 .join("")}
-             </div>`
-      }
+                        <div class="card-actions">
+                          <button class="btn btn-sm" data-open-dossier="${team.id}">Squad Dossier</button>
+                          <button class="btn btn-sm btn-danger" data-admin-disband-team="${team.id}">Disband Squad</button>
+                        </div>
+                      </article>
+                    `;
+                  })
+                  .join("")}
+      </div>
     `;
   } else if (state.orgTab === "analytics") {
     const scopedChallenges = adminEventId
@@ -3260,9 +3405,8 @@ function renderOrganizerView() {
         ? Math.min(100, Math.round((scopedSolves.length / maxPossibleSolves) * 100))
         : 0;
     const latestSolve = scopedSolves.length ? scopedSolves[scopedSolves.length - 1] : null;
-    const missingSecrets = scopedChallenges.filter(
-      (c) => !state.secrets.some((s) => s.challenge_id === c.id)
-    ).length;
+    const secretChallengeIds = new Set(state.secrets.map((s) => s.challenge_id));
+    const missingSecrets = scopedChallenges.filter((c) => !secretChallengeIds.has(c.id)).length;
 
     bodyHtml = `
       <div class="filters-bar" style="justify-content:space-between; margin-bottom:1.1rem;">
@@ -3791,7 +3935,7 @@ function renderOrganizerView() {
     btn.addEventListener("click", () => {
       state.orgTab = btn.dataset.orgTab;
       syncCurrentHash({ replace: true });
-      renderOrganizerView();
+      renderLoadedView();
     });
   });
 
@@ -3823,28 +3967,43 @@ function renderOrganizerView() {
     btn.addEventListener("click", () => {
       state.filters.userSearch = String(btn.dataset.jumpUser);
       state.orgTab = "users";
-      renderOrganizerView();
+      syncCurrentHash({ replace: true });
+      renderLoadedView();
     });
   });
 
-  // Admin Users filters & CRUD
-  container.querySelector("#admin-user-search")?.addEventListener("input", (e) => {
-    const pos = e.target.selectionStart ?? e.target.value.length;
-    state.filters.userSearch = e.target.value;
-    renderOrganizerView();
-    const next = document.getElementById("admin-user-search");
-    if (next) {
-      next.focus();
-      next.setSelectionRange(pos, pos);
+  // Admin Users in-place filters (zero innerHTML rebuild on keystroke)
+  const adminUserRows = Array.from(container.querySelectorAll("#admin-users-tbody tr[data-user-row]"));
+  const adminUsersEmpty = container.querySelector("#admin-users-empty");
+  function filterAdminUsers() {
+    if (!adminUsersEmpty) return;
+    const q = state.filters.userSearch.trim().toLowerCase();
+    const roleFilter = state.filters.userRole;
+    const verFilter = state.filters.userVerified;
+    let visible = 0;
+    for (const row of adminUserRows) {
+      const matches =
+        (roleFilter === "all" || row.dataset.userRole === roleFilter) &&
+        (verFilter === "all" || row.dataset.userVer === verFilter) &&
+        (!q || (row.dataset.userSearch || "").includes(q));
+      row.classList.toggle("is-hidden", !matches);
+      if (matches) visible += 1;
     }
+    adminUsersEmpty.classList.toggle("is-hidden", visible > 0);
+  }
+  filterAdminUsers();
+
+  container.querySelector("#admin-user-search")?.addEventListener("input", (e) => {
+    state.filters.userSearch = e.target.value;
+    filterAdminUsers();
   });
   container.querySelector("#admin-user-role-filter")?.addEventListener("change", (e) => {
     state.filters.userRole = e.target.value;
-    renderOrganizerView();
+    filterAdminUsers();
   });
   container.querySelector("#admin-user-ver-filter")?.addEventListener("change", (e) => {
     state.filters.userVerified = e.target.value;
-    renderOrganizerView();
+    filterAdminUsers();
   });
 
   container.querySelector("#admin-create-user-form")?.addEventListener("submit", async (e) => {
@@ -3926,16 +4085,27 @@ function renderOrganizerView() {
     });
   });
 
-  // Admin Squads management
-  container.querySelector("#admin-squad-search")?.addEventListener("input", (e) => {
-    const pos = e.target.selectionStart ?? e.target.value.length;
-    state.filters.squadSearch = e.target.value;
-    renderOrganizerView();
-    const next = document.getElementById("admin-squad-search");
-    if (next) {
-      next.focus();
-      next.setSelectionRange(pos, pos);
+  // Admin Squads in-place search (zero innerHTML rebuild on keystroke)
+  const adminSquadCards = Array.from(container.querySelectorAll("#admin-squads-grid [data-squad-card]"));
+  const adminSquadsEmpty = container.querySelector("#admin-squads-empty");
+  const adminSquadsGrid = container.querySelector("#admin-squads-grid");
+  function filterAdminSquads() {
+    if (!adminSquadsGrid || !adminSquadsEmpty) return;
+    const q = state.filters.squadSearch.trim().toLowerCase();
+    let visible = 0;
+    for (const card of adminSquadCards) {
+      const matches = !q || (card.dataset.squadSearch || "").includes(q);
+      card.classList.toggle("is-hidden", !matches);
+      if (matches) visible += 1;
     }
+    adminSquadsGrid.classList.toggle("is-hidden", visible === 0);
+    adminSquadsEmpty.classList.toggle("is-hidden", visible > 0);
+  }
+  filterAdminSquads();
+
+  container.querySelector("#admin-squad-search")?.addEventListener("input", (e) => {
+    state.filters.squadSearch = e.target.value;
+    filterAdminSquads();
   });
 
   container.querySelectorAll("[data-admin-copy-invite]").forEach((btn) => {
@@ -4322,12 +4492,16 @@ function renderOrganizerView() {
   });
 }
 
-function openSquadDossierModal(teamId) {
+async function openSquadDossierModal(teamId) {
   const team = state.teams.find((t) => t.id === teamId);
   if (!team) {
     showToast("Squad record not found.", "error");
     return;
   }
+
+  const needed = ["teamMembers", "challenges", "registrations"];
+  if (isAdmin()) needed.push("adminUsers");
+  await Promise.all(needed.map(loadCollection)).catch(() => {});
 
   const members = state.teamMembers.filter((m) => m.team_id === teamId);
   const regs = state.registrations.filter((r) => r.team_id === teamId);
@@ -4335,6 +4509,8 @@ function openSquadDossierModal(teamId) {
     .filter((s) => s.team_id === teamId)
     .sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
 
+  const challengeById = new Map(state.challenges.map((c) => [c.id, c]));
+  const eventById = new Map(state.events.map((e) => [e.id, e]));
   const firstBloodChallengeIds = new Set();
   const earliestByChallenge = new Map();
   for (const s of state.solves) {
@@ -4350,7 +4526,7 @@ function openSquadDossierModal(teamId) {
   const totalPoints = solves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
   const domainTotals = new Map();
   for (const s of solves) {
-    const ch = state.challenges.find((c) => c.id === s.challenge_id);
+    const ch = challengeById.get(s.challenge_id);
     const cat = ch?.category || "misc";
     domainTotals.set(cat, (domainTotals.get(cat) || 0) + Number(s.awarded_points || 0));
   }
@@ -5409,7 +5585,11 @@ function bindGlobalListeners() {
   document.getElementById("btn-gpu-toggle")?.addEventListener("click", () => {
     state.gpuPaused = !state.gpuPaused;
     localStorage.setItem(STORAGE_GPU_PAUSED_KEY, state.gpuPaused ? "1" : "0");
-    bgEngine?.setPaused(state.gpuPaused);
+    if (!state.gpuPaused && !bgEngine) {
+      backgroundStarter?.();
+    } else {
+      bgEngine?.setPaused(state.gpuPaused);
+    }
     applyGpuToggleUi();
   });
 
@@ -5461,8 +5641,10 @@ function initBackground() {
   const layer = document.getElementById("scene-background");
   const badge = document.getElementById("gpu-backend-badge");
   if (!layer || !badge) return;
+  let started = false;
   async function start() {
-    if (document.hidden) return;
+    if (started || document.hidden || state.gpuPaused) return;
+    started = true;
     document.removeEventListener("visibilitychange", start);
     try {
       const { createWebGpuBackground } = await import("./webgpu-bg.js");
@@ -5479,13 +5661,15 @@ function initBackground() {
       bgEngine.setScene(state.view);
       bgEngine.setActivity(Math.min(1, state.solves.length / Math.max(1, state.publishedCount)));
     } catch {
+      started = false;
       layer.replaceChildren();
       gpuBackendLabel = "STATIC BACKGROUND";
       applyGpuToggleUi();
     }
   }
+  backgroundStarter = start;
   document.addEventListener("visibilitychange", start);
-  start();
+  if (!state.gpuPaused) start();
 }
 
 initBackground();

@@ -85,19 +85,32 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
     return (a.id ?? 0) - (b.id ?? 0);
   });
 
-  // Accumulate totals per team to identify top 5 squads
+  // Single-pass index: accumulate totals & solve indices per team
+  const teamById = new Map((teams || []).map((t) => [t.id, t]));
   const totalsByTeam = new Map();
-  for (const s of ordered) {
+  const solvesByTeam = new Map();
+  const times = new Array(ordered.length);
+  let minT = Infinity;
+  let maxT = -Infinity;
+  for (let idx = 0; idx < ordered.length; idx += 1) {
+    const s = ordered[idx];
+    const t = parseTimestamp(s.created_at) ?? idx * 60000;
+    times[idx] = t;
+    if (t < minT) minT = t;
+    if (t > maxT) maxT = t;
     totalsByTeam.set(s.team_id, (totalsByTeam.get(s.team_id) || 0) + Number(s.awarded_points || 0));
+    let list = solvesByTeam.get(s.team_id);
+    if (!list) {
+      list = [];
+      solvesByTeam.set(s.team_id, list);
+    }
+    list.push(idx);
   }
   const topTeamIds = Array.from(totalsByTeam.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([teamId]) => teamId);
 
-  const times = ordered.map((s, idx) => parseTimestamp(s.created_at) ?? idx * 60000);
-  const minT = Math.min(...times);
-  const maxT = Math.max(...times);
   const sameTimeSpan = maxT - minT < 5000;
 
   const padL = 52;
@@ -109,7 +122,9 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const peakScore = Math.max(100, ...Array.from(totalsByTeam.values()), maxPoints ? Math.min(maxPoints, Math.max(...totalsByTeam.values()) * 1.15) : 0);
+  const teamValues = Array.from(totalsByTeam.values());
+  const maxTeamPts = teamValues.length ? Math.max(...teamValues) : 0;
+  const peakScore = Math.max(100, maxTeamPts, maxPoints ? Math.min(maxPoints, maxTeamPts * 1.15) : 0);
   const yMax = Math.ceil(peakScore / 100) * 100;
 
   const mapX = (t, index) => {
@@ -126,14 +141,15 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
 
   topTeamIds.forEach((teamId, sIdx) => {
     const color = SERIES_COLORS[sIdx % SERIES_COLORS.length];
-    const team = teams.find((t) => t.id === teamId);
+    const team = teamById.get(teamId);
     const label = team ? `[${team.tag}] ${team.name}` : `Squad #${teamId}`;
 
     let running = 0;
     const pts = [{ x: padL, y: mapY(0), score: 0, label, timeLabel: formatShortTime(minT), delta: 0 }];
 
-    ordered.forEach((solve, idx) => {
-      if (solve.team_id !== teamId) return;
+    const teamIndices = solvesByTeam.get(teamId) || [];
+    for (const idx of teamIndices) {
+      const solve = ordered[idx];
       const delta = Number(solve.awarded_points || 0);
       running += delta;
       const x = Math.round(mapX(times[idx], idx) * 10) / 10;
@@ -147,7 +163,7 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
         handle: solve.solver_handle,
         timeLabel: formatShortTime(times[idx]),
       });
-    });
+    }
 
     // Extend horizontal plateau to right edge so current standing is clear
     const last = pts[pts.length - 1];
@@ -254,21 +270,29 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
  */
 export function renderDomainPerformanceChart({ challenges, solves, categories }) {
   const cats = categories || ["web", "crypto", "pwn", "rev", "forensics", "osint", "misc"];
-  const challengeById = new Map((challenges || []).map((c) => [c.id, c]));
+  const challengeById = new Map();
+  const rowByCat = new Map(
+    cats.map((cat) => [cat, { cat, challengeCount: 0, poolPts: 0, solveCount: 0, capturedPts: 0 }])
+  );
 
-  const rows = cats.map((cat) => {
-    const catChallenges = (challenges || []).filter((c) => c.category === cat);
-    const poolPts = catChallenges.reduce((sum, c) => sum + Number(c.points || 0), 0);
-    const catSolves = (solves || []).filter((s) => challengeById.get(s.challenge_id)?.category === cat);
-    const capturedPts = catSolves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
-    return {
-      cat,
-      challengeCount: catChallenges.length,
-      poolPts,
-      solveCount: catSolves.length,
-      capturedPts,
-    };
-  });
+  for (const c of challenges || []) {
+    challengeById.set(c.id, c);
+    const bucket = rowByCat.get(c.category);
+    if (bucket) {
+      bucket.challengeCount += 1;
+      bucket.poolPts += Number(c.points || 0);
+    }
+  }
+  for (const s of solves || []) {
+    const ch = challengeById.get(s.challenge_id);
+    const bucket = ch ? rowByCat.get(ch.category) : null;
+    if (bucket) {
+      bucket.solveCount += 1;
+      bucket.capturedPts += Number(s.awarded_points || 0);
+    }
+  }
+
+  const rows = cats.map((cat) => rowByCat.get(cat));
 
   const maxPts = Math.max(100, ...rows.map((r) => Math.max(r.poolPts, r.capturedPts)));
   const width = 640;
@@ -505,6 +529,7 @@ export function renderChallengeSolveRateChart({ challenges, solves, teams, regis
     );
   }
 
+  const teamById = new Map((teams || []).map((t) => [t.id, t]));
   const firstBloodByCh = new Map();
   const solveCounts = new Map();
   for (const s of solves || []) {
@@ -529,7 +554,7 @@ export function renderChallengeSolveRateChart({ challenges, solves, teams, regis
           const count = solveCounts.get(ch.id) ?? Number(ch.solve_count || 0);
           const pct = Math.min(100, Math.round((count / denom) * 100));
           const fb = firstBloodByCh.get(ch.id);
-          const fbTeam = fb ? teams?.find((t) => t.id === fb.team_id) : null;
+          const fbTeam = fb ? teamById.get(fb.team_id) : null;
           const statusClass = count === 0 ? "is-zero" : pct >= 70 ? "is-high" : "is-mid";
           const tip = `${ch.title} (${ch.points} PTS · ${ch.category.toUpperCase()} · ${ch.difficulty.toUpperCase()}) | ${count} solve(s) (${pct}% of ${denom} active squad base)${
             fbTeam ? ` · First Blood: [${fbTeam.tag}]` : " · Uncracked"
@@ -571,31 +596,38 @@ export function renderSquadMetricsChart({ teams, solves, registrations }) {
     );
   }
 
+  const ptsByTeam = new Map();
+  const solvesByTeam = new Map();
+  for (const s of solves || []) {
+    ptsByTeam.set(s.team_id, (ptsByTeam.get(s.team_id) || 0) + Number(s.awarded_points || 0));
+    solvesByTeam.set(s.team_id, (solvesByTeam.get(s.team_id) || 0) + 1);
+  }
+  const regsByTeam = new Map();
+  for (const r of registrations || []) {
+    regsByTeam.set(r.team_id, (regsByTeam.get(r.team_id) || 0) + 1);
+  }
+
   const stats = teams
-    .map((t) => {
-      const teamSolves = (solves || []).filter((s) => s.team_id === t.id);
-      const pts = teamSolves.reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
-      const regs = (registrations || []).filter((r) => r.team_id === t.id).length;
-      return {
-        team: t,
-        pts,
-        solveCount: teamSolves.length,
-        members: Number(t.member_count || 0),
-        regs,
-      };
-    })
+    .map((t) => ({
+      team: t,
+      pts: ptsByTeam.get(t.id) || 0,
+      solveCount: solvesByTeam.get(t.id) || 0,
+      members: Number(t.member_count || 0),
+      regs: regsByTeam.get(t.id) || 0,
+    }))
     .sort((a, b) => b.pts - a.pts || b.members - a.members)
     .slice(0, 10);
 
-  const maxMetric = Math.max(1, ...stats.map((s) => s.pts), ...stats.map((s) => s.members));
   const usePoints = stats.some((s) => s.pts > 0);
+  const maxVal = usePoints
+    ? Math.max(1, ...stats.map((x) => x.pts))
+    : Math.max(1, ...stats.map((x) => x.members));
 
   return `
     <div class="hbar-chart">
       ${stats
         .map((s) => {
           const val = usePoints ? s.pts : s.members;
-          const maxVal = usePoints ? Math.max(1, ...stats.map((x) => x.pts)) : Math.max(1, ...stats.map((x) => x.members));
           const pct = Math.min(100, Math.round((val / maxVal) * 100));
           const tip = `[${s.team.tag}] ${s.team.name} | ${s.pts} PTS · ${s.solveCount} solve(s) · ${s.members} operator(s) · ${s.regs} event link(s)`;
           return `
@@ -646,20 +678,20 @@ export function renderLiveNetworkGraph({ teams, events, registrations, solves })
         : 36 + (i * (height - 72)) / Math.max(1, visibleEvents.length - 1),
   }));
 
-  const teamNodes = visibleTeams.map((team, i) => {
-    const pts = (solves || [])
-      .filter((s) => s.team_id === team.id)
-      .reduce((sum, s) => sum + Number(s.awarded_points || 0), 0);
-    return {
-      team,
-      pts,
-      x: 500,
-      y:
-        visibleTeams.length === 1
-          ? height / 2
-          : 28 + (i * (height - 56)) / Math.max(1, visibleTeams.length - 1),
-    };
-  });
+  const ptsByTeam = new Map();
+  for (const s of solves || []) {
+    ptsByTeam.set(s.team_id, (ptsByTeam.get(s.team_id) || 0) + Number(s.awarded_points || 0));
+  }
+
+  const teamNodes = visibleTeams.map((team, i) => ({
+    team,
+    pts: ptsByTeam.get(team.id) || 0,
+    x: 500,
+    y:
+      visibleTeams.length === 1
+        ? height / 2
+        : 28 + (i * (height - 56)) / Math.max(1, visibleTeams.length - 1),
+  }));
 
   const evById = new Map(evNodes.map((n) => [n.ev.id, n]));
   const teamById = new Map(teamNodes.map((n) => [n.team.id, n]));
@@ -727,14 +759,16 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
     .map((s) => ({ ...s, _ms: parseTimestamp(s.created_at) ?? 0 }))
     .sort((a, b) => a._ms - b._ms || (a.id ?? 0) - (b.id ?? 0));
 
+  const teamById = new Map((teams || []).map((t) => [t.id, t]));
+  const challengeById = new Map((challenges || []).map((c) => [c.id, c]));
   const lastByTeam = new Map();
   const points = [];
   for (const s of ordered) {
     const prev = lastByTeam.get(s.team_id);
     if (prev && s._ms && prev._ms) {
       const deltaSec = Math.max(0, Math.round((s._ms - prev._ms) / 1000));
-      const team = teams?.find((t) => t.id === s.team_id);
-      const ch = challenges?.find((c) => c.id === s.challenge_id);
+      const team = teamById.get(s.team_id);
+      const ch = challengeById.get(s.challenge_id);
       points.push({
         solve: s,
         deltaSec,
@@ -825,37 +859,76 @@ export function initChartTooltips() {
   if (!tipEl) return;
 
   let activeTarget = null;
+  let tipWidth = 0;
+  let tipHeight = 0;
+  let viewportW = window.innerWidth;
+  let pendingX = 0;
+  let pendingY = 0;
+  let rafId = 0;
 
-  document.addEventListener("pointermove", (e) => {
-    const hit = e.target?.closest?.("[data-chart-tip]");
-    if (!hit) {
-      if (activeTarget) {
-        activeTarget = null;
-        tipEl.classList.add("is-hidden");
-      }
-      return;
-    }
-    activeTarget = hit;
-    const text = hit.getAttribute("data-chart-tip") || "";
-    if (!text) return;
-    tipEl.textContent = text;
-    tipEl.classList.remove("is-hidden");
+  window.addEventListener(
+    "resize",
+    () => {
+      viewportW = window.innerWidth;
+    },
+    { passive: true }
+  );
 
+  function positionTip() {
+    rafId = 0;
+    if (!activeTarget) return;
     const pad = 14;
-    const rect = tipEl.getBoundingClientRect();
-    let left = e.clientX + pad;
-    let top = e.clientY - rect.height - 10;
-    if (left + rect.width > window.innerWidth - 12) {
-      left = Math.max(12, e.clientX - rect.width - pad);
+    let left = pendingX + pad;
+    let top = pendingY - tipHeight - 10;
+    if (left + tipWidth > viewportW - 12) {
+      left = Math.max(12, pendingX - tipWidth - pad);
     }
     if (top < 12) {
-      top = e.clientY + pad;
+      top = pendingY + pad;
     }
     tipEl.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-  });
+  }
+
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      const hit = e.target?.closest?.("[data-chart-tip]");
+      if (!hit) {
+        if (activeTarget) {
+          activeTarget = null;
+          tipEl.classList.add("is-hidden");
+        }
+        return;
+      }
+      if (hit !== activeTarget) {
+        const text = hit.getAttribute("data-chart-tip") || "";
+        if (!text) {
+          activeTarget = null;
+          tipEl.classList.add("is-hidden");
+          return;
+        }
+        activeTarget = hit;
+        tipEl.textContent = text;
+        tipEl.classList.remove("is-hidden");
+        // Measure once per hovered target instead of every mousemove pixel.
+        tipWidth = tipEl.offsetWidth;
+        tipHeight = tipEl.offsetHeight;
+      }
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      if (!rafId) {
+        rafId = requestAnimationFrame(positionTip);
+      }
+    },
+    { passive: true }
+  );
 
   document.addEventListener("pointerleave", () => {
     activeTarget = null;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     tipEl.classList.add("is-hidden");
   });
 }
