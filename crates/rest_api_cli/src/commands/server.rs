@@ -3164,9 +3164,12 @@ resources: [
 
         let cargo_toml = read_to_string(&root.join("Cargo.toml"));
         assert!(cargo_toml.contains("name = \"blog-server\""));
-        assert!(cargo_toml.contains("very_simple_rest"));
-        assert!(cargo_toml.contains("\"sqlite\", \"turso-local\""));
-        assert!(!cargo_toml.contains("\"macros\""));
+        let runtime_dependency = cargo_toml
+            .lines()
+            .find(|line| line.starts_with("very_simple_rest = "))
+            .expect("generated project should depend on very_simple_rest");
+        assert!(runtime_dependency.contains("\"sqlite\", \"turso-local\""));
+        assert!(!runtime_dependency.contains("\"macros\""));
 
         let migration = read_to_string(&root.join("migrations/0001_service.sql"));
         assert!(migration.contains("CREATE TABLE post"));
@@ -3236,11 +3239,12 @@ resources: [
     #[test]
     fn expand_server_code_cms_matches_snapshot() {
         let root = test_root();
-        assert_expanded_output_matches_snapshot(
-            &example_path("cms/api.eon"),
-            "cms_api_summary.txt",
-            &root,
-        );
+        let cms = root.join("cms");
+        // Expansion checks the configured mount paths without serving their contents.
+        fs::create_dir_all(cms.join("web/dist/assets")).expect("static fixture should exist");
+        let input = cms.join("api.eon");
+        fs::copy(example_path("cms/api.eon"), &input).expect("CMS config should copy");
+        assert_expanded_output_matches_snapshot(&input, "cms_api_summary.txt", &root);
     }
 
     #[test]
