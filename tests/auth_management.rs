@@ -13,7 +13,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::Value;
 use very_simple_rest::actix_web::{
-    App, cookie::Cookie, dev::ServiceResponse, http::StatusCode, test,
+    App, cookie_0_18::Cookie, dev::ServiceResponse, http::StatusCode, test,
 };
 use very_simple_rest::auth::AccountInfo;
 use very_simple_rest::db::{connect, query, query_scalar};
@@ -59,7 +59,7 @@ fn unique_capture_dir(prefix: &str) -> PathBuf {
 fn response_cookie(response: &ServiceResponse, name: &str) -> Option<Cookie<'static>> {
     response
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == name)
         .map(|cookie| cookie.into_owned())
 }
@@ -260,7 +260,7 @@ async fn built_in_auth_management_supports_verification_reset_and_dashboards() {
 
     let account_request = test::TestRequest::get()
         .uri("/api/auth/account")
-        .cookie(session_cookie.clone())
+        .cookie_0_18(session_cookie.clone())
         .to_request();
     let account_response = test::call_service(&app, account_request).await;
     assert_eq!(account_response.status(), StatusCode::OK);
@@ -394,16 +394,17 @@ async fn built_in_auth_management_supports_verification_reset_and_dashboards() {
     assert_eq!(captured.len(), 4);
     let reset_capture = captured
         .iter()
-        .find(|path| url_from_capture(path).contains("/password-reset?token="))
+        .find(|path| url_from_capture(path).contains("/password-reset#token="))
         .expect("reset email should be captured");
     let reset_token = token_from_capture(reset_capture);
     let reset_url = url_from_capture(reset_capture);
-    let reset_page_path = path_and_query_from_url(&reset_url);
-    assert!(
-        reset_page_path.starts_with("/api/auth/password-reset?token="),
-        "unexpected reset url: {reset_url}"
-    );
-    let reset_page_request = test::TestRequest::get().uri(&reset_page_path).to_request();
+    let reset_location = path_and_query_from_url(&reset_url);
+    let (reset_page_path, fragment) = reset_location
+        .split_once('#')
+        .expect("reset email should carry the token in the URL fragment");
+    assert_eq!(reset_page_path, "/api/auth/password-reset");
+    assert_eq!(fragment, format!("token={reset_token}"));
+    let reset_page_request = test::TestRequest::get().uri(reset_page_path).to_request();
     let reset_page_response = test::call_service(&app, reset_page_request).await;
     assert_eq!(reset_page_response.status(), StatusCode::OK);
     let reset_page_body = String::from_utf8(test::read_body(reset_page_response).await.to_vec())

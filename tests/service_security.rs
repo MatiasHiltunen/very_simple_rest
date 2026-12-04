@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use actix_web::cookie::Cookie;
+use actix_web::cookie_0_18::Cookie;
 use jsonwebtoken::{DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
 use very_simple_rest::actix_web::{App, http::StatusCode, test};
@@ -285,14 +285,14 @@ async fn eon_security_config_applies_headers_request_limits_and_auth_settings() 
 
     let cookie_me = test::TestRequest::get()
         .uri("/api/auth/me")
-        .cookie(session_cookie.clone())
+        .cookie_0_18(session_cookie.clone())
         .to_request();
     let cookie_me_response = test::call_service(&app, cookie_me).await;
     assert_eq!(cookie_me_response.status(), StatusCode::OK);
 
     let csrf_missing_create = test::TestRequest::post()
         .uri("/api/note")
-        .cookie(session_cookie.clone())
+        .cookie_0_18(session_cookie.clone())
         .set_json(&security_api::NoteCreate {
             title: "cookie note".to_owned(),
         })
@@ -304,8 +304,8 @@ async fn eon_security_config_applies_headers_request_limits_and_auth_settings() 
 
     let csrf_header_create = test::TestRequest::post()
         .uri("/api/note")
-        .cookie(session_cookie.clone())
-        .cookie(csrf_cookie.clone())
+        .cookie_0_18(session_cookie.clone())
+        .cookie_0_18(csrf_cookie.clone())
         .insert_header(("x-csrf-token", csrf_cookie.value().to_owned()))
         .set_json(&security_api::NoteCreate {
             title: "cookie note".to_owned(),
@@ -316,8 +316,8 @@ async fn eon_security_config_applies_headers_request_limits_and_auth_settings() 
 
     let logout = test::TestRequest::post()
         .uri("/api/auth/logout")
-        .cookie(session_cookie)
-        .cookie(csrf_cookie.clone())
+        .cookie_0_18(session_cookie)
+        .cookie_0_18(csrf_cookie.clone())
         .insert_header(("x-csrf-token", csrf_cookie.value().to_owned()))
         .to_request();
     let logout_response = test::call_service(&app, logout).await;
