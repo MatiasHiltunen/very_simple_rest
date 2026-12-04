@@ -46,10 +46,10 @@ panic = "warn"
 
 [workspace.dependencies]
 # ── New VSR crates ──────────────────────────────────────────────────────
-vsr-core = { path = "crates/vsr-core", version = "0.1.11" }
-vsr-runtime = { path = "crates/vsr-runtime", version = "0.1.11" }
-vsr-codegen = { path = "crates/vsr-codegen", version = "0.1.11" }
-vsr-ops = { path = "crates/vsr-ops", version = "0.1.11" }
+vsr-core = { path = "crates/vsr-core", version = "0.2.0" }
+vsr-runtime = { path = "crates/vsr-runtime", version = "0.2.0" }
+vsr-codegen = { path = "crates/vsr-codegen", version = "0.2.0" }
+vsr-ops = { path = "crates/vsr-ops", version = "0.2.0" }
 
 # ── Existing dependencies ───────────────────────────────────────────────
 actix-web = { version = "4.21", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "cookies-0_18", "unicode", "compat", "ws"] }
@@ -71,9 +71,9 @@ dotenvy = "0.15.7"
 rand = "0.10.0"
 uuid = { version = "1.22", features = ["v4", "v5", "serde"] }
 garde = { version = "=0.23.0", features = ["derive", "full", "rust_decimal"] }
-rest_macro = { path = "crates/rest_macro", version = "0.1.11" }
-rest_macro_core = { path = "crates/rest_macro_core", version = "0.1.11" }
-vsr_schema_doc = { path = "crates/vsr_schema_doc", version = "0.1.11" }
+rest_macro = { path = "crates/rest_macro", version = "0.2.0" }
+rest_macro_core = { path = "crates/rest_macro_core", version = "0.2.0" }
+vsr_schema_doc = { path = "crates/vsr_schema_doc", version = "0.2.0" }
 log = "0.4"
 env_logger = "0.11"
 tracing = "0.1"
@@ -90,7 +90,7 @@ rcgen = "0.14"
 object_store = { version = "0.14.1", default-features = false }
 
 [workspace.package]
-version = "0.1.11"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94.1"
 authors = ["Matias Hiltunen"]

@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "demo"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "actix-cors",
  "actix-files",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "enterprise-api"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "eon",
  "hex",
@@ -4782,7 +4782,7 @@ dependencies = [
 
 [[package]]
 name = "rest_macro"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -4793,7 +4793,7 @@ dependencies = [
 
 [[package]]
 name = "rest_macro_core"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "actix-cors",
  "actix-files",
@@ -6730,7 +6730,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "very_simple_rest"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "actix-cors",
  "actix-files",
@@ -6761,7 +6761,7 @@ checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
 
 [[package]]
 name = "vsr-codegen"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "eon",
@@ -6782,7 +6782,7 @@ dependencies = [
 
 [[package]]
 name = "vsr-core"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "metrics",
@@ -6791,7 +6791,7 @@ dependencies = [
 
 [[package]]
 name = "vsr-ops"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "rand 0.10.2",
  "rcgen",
@@ -6803,7 +6803,7 @@ dependencies = [
 
 [[package]]
 name = "vsr-runtime"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "actix-cors",
  "actix-files",
@@ -6854,7 +6854,7 @@ dependencies = [
 
 [[package]]
 name = "vsr_schema_doc"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "eon",
  "serde",
@@ -6864,7 +6864,7 @@ dependencies = [
 
 [[package]]
 name = "vsra"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "actix-cors",
  "actix-files",
