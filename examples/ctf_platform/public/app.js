@@ -110,6 +110,7 @@ const STORAGE_HANDLE_KEY = "flagforge_player_handle";
 const STORAGE_NAV_COLLAPSED_KEY = "flagforge_sidebar_collapsed";
 const STORAGE_LIVE_SYNC_KEY = "flagforge_live_sync";
 const STORAGE_GPU_PAUSED_KEY = "flagforge_gpu_paused";
+const mobileNavLayout = window.matchMedia("(max-width: 960px)");
 
 const VIEW_LABELS = {
   events: translate("OVERVIEW"),
@@ -560,6 +561,7 @@ function syncCurrentHash({ replace = false } = {}) {
 
 async function applyHashRoute(route) {
   if (!route) return;
+  const hash = window.location.hash;
   if (route.eventId && route.eventId !== "all" && state.events.some((e) => e.id === route.eventId)) {
     state.selectedEventId = route.eventId;
   }
@@ -569,8 +571,12 @@ async function applyHashRoute(route) {
   if (route.view === "organizer" && route.orgTab) {
     state.orgTab = route.orgTab;
   }
+  if (activeChallengeModalId && (route.view !== "challenges" || route.targetId !== activeChallengeModalId)) {
+    closeModal();
+  }
   await setView(route.view, { skipHash: true });
-  if (route.view === "challenges" && route.targetId && state.challenges.some((c) => c.id === route.targetId)) {
+  if (window.location.hash === hash && state.view === "challenges"
+    && route.targetId && state.challenges.some((c) => c.id === route.targetId)) {
     openChallengeModal(route.targetId);
   }
 }
@@ -650,14 +656,21 @@ function applySidebarCollapsed(collapsed) {
   syncCollapsedNavTooltips();
 }
 
-function setMobileNavOpen(open) {
+function setMobileNavOpen(show) {
   const appEl = document.getElementById("app");
-  const backdrop = document.getElementById("mobile-nav-backdrop");
+  const sidebar = document.getElementById("sidebar");
   const menuBtn = document.getElementById("btn-mobile-menu");
   if (!appEl) return;
-  appEl.classList.toggle("is-mobile-nav-open", Boolean(open));
-  backdrop?.classList.toggle("is-hidden", !open);
+  const mobile = mobileNavLayout.matches;
+  const open = mobile && show;
+  const wasOpen = appEl.classList.contains("is-mobile-nav-open");
+  if (mobile && wasOpen && !open && sidebar?.contains(document.activeElement)) {
+    menuBtn?.focus({ preventScroll: true });
+  }
+  appEl.classList.toggle("is-mobile-nav-open", open);
+  if (sidebar) sidebar.inert = mobile && !open;
   menuBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open && !wasOpen) document.getElementById("btn-mobile-close")?.focus({ preventScroll: true });
 }
 
 function setView(viewName, { skipHash = false } = {}) {
@@ -667,8 +680,10 @@ function setView(viewName, { skipHash = false } = {}) {
     openAuthModal("login");
     return;
   }
+  const viewChanged = state.view !== viewName;
   state.view = viewName;
   if (viewName !== "challenges") activeChallengeModalId = null;
+  if (!skipHash) syncCurrentHash();
   setMobileNavOpen(false);
   bgEngine?.setScene(viewName);
   const mobileLabel = document.getElementById("mobile-active-view");
@@ -685,7 +700,7 @@ function setView(viewName, { skipHash = false } = {}) {
   document.querySelectorAll(".view-panel").forEach((panel) => {
     panel.classList.toggle("is-hidden", panel.id !== `view-${viewName}`);
   });
-  if (!skipHash) syncCurrentHash();
+  if (viewChanged && !skipHash) window.scrollTo(0, 0);
   return renderLoadedView();
 }
 
@@ -1501,6 +1516,7 @@ function renderChallengesView() {
 }
 
 async function openChallengeModal(challengeId) {
+  const hash = window.location.hash;
   let detail;
   try {
     detail = await getChallengeDetailCached(challengeId);
@@ -1508,6 +1524,7 @@ async function openChallengeModal(challengeId) {
     showToast(apiErrorMessage(error, translate("Could not load challenge")), "error");
     return;
   }
+  if (window.location.hash !== hash) return;
 
   const eventObj = state.events.find((e) => e.id === detail.event_id);
   const activeTeam = getActiveTeam();
@@ -1905,7 +1922,9 @@ async function openChallengeModal(challengeId) {
     {
       onClose: () => {
         activeChallengeModalId = null;
-        if (state.view === "challenges") syncCurrentHash({ replace: true });
+        if (state.view === "challenges" && parseHashRoute()?.targetId === detail.id) {
+          syncCurrentHash({ replace: true });
+        }
       },
     }
   );
@@ -2944,6 +2963,14 @@ function renderOrganizerView() {
     return;
   }
 
+  const previousTabs = container.querySelector(".subtabs");
+  const tabsScrollLeft = previousTabs?.scrollLeft ?? 0;
+  const focusedTab = previousTabs?.contains(document.activeElement)
+    ? document.activeElement.dataset.orgTab
+    : null;
+  const animateTab = previousTabs && container.dataset.renderedTab !== state.orgTab;
+  container.dataset.renderedTab = state.orgTab;
+
   const adminEventId =
     state.filters.adminEventId === "all" ? null : Number(state.filters.adminEventId);
   const scopedSolvesGlobal = adminEventId
@@ -3919,16 +3946,20 @@ function renderOrganizerView() {
           (t) =>
             `<button class="subtab ${state.orgTab === t.id ? "is-active" : ""}" data-org-tab="${
               t.id
-            }">${escapeHtml(t.label)}</button>`
+            }"${state.orgTab === t.id ? ' aria-current="page"' : ""}>${escapeHtml(t.label)}</button>`
         )
         .join("")}
     </div>
 
-    ${bodyHtml}
+    <div class="organizer-tab-content${animateTab ? " is-entering" : ""}">${bodyHtml}</div>
   `;
 
+  const tabsStrip = container.querySelector(".subtabs");
+  tabsStrip.scrollLeft = tabsScrollLeft;
   container.querySelectorAll("[data-org-tab]").forEach((btn) => {
+    if (btn.dataset.orgTab === focusedTab) btn.focus({ preventScroll: true });
     btn.addEventListener("click", () => {
+      if (state.orgTab === btn.dataset.orgTab) return;
       state.orgTab = btn.dataset.orgTab;
       syncCurrentHash({ replace: true });
       renderLoadedView();
@@ -5460,9 +5491,8 @@ function bindGlobalListeners() {
   document.getElementById("btn-mobile-close")?.addEventListener("click", () => setMobileNavOpen(false));
   document.getElementById("mobile-nav-backdrop")?.addEventListener("click", () => setMobileNavOpen(false));
 
-  window.addEventListener("resize", () => {
-    if (window.innerWidth > 960) setMobileNavOpen(false);
-  });
+  mobileNavLayout.addEventListener("change", () => setMobileNavOpen(false));
+  setMobileNavOpen(false);
 
   if (localStorage.getItem(STORAGE_NAV_COLLAPSED_KEY) === "1") {
     applySidebarCollapsed(true);

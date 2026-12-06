@@ -85,9 +85,9 @@ export function buildHashRoute({ view, orgTab, eventId, targetId }) {
 export function syncHashRoute(route, { replace = false } = {}) {
   const next = buildHashRoute(route);
   if (window.location.hash === next) return;
-  if (replace && typeof history.replaceState === "function") {
+  if (replace) {
     history.replaceState(null, "", next);
   } else {
-    window.location.hash = next;
+    history.pushState(null, "", next);
   }
 }

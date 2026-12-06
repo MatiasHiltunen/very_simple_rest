@@ -55,6 +55,7 @@ export function openModal(title, htmlContent, bindEvents, { onClose } = {}) {
 
   titleEl.textContent = title;
   body.innerHTML = htmlContent;
+  body.scrollTop = 0;
   backdrop.classList.remove("is-hidden");
   backdrop._onCloseCallback = typeof onClose === "function" ? onClose : null;
 
@@ -112,7 +113,7 @@ export function closeModal() {
   if (typeof cb === "function") cb();
 
   if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal)) {
-    lastFocusedBeforeModal.focus();
+    lastFocusedBeforeModal.focus({ preventScroll: true });
   }
   lastFocusedBeforeModal = null;
 }

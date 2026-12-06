@@ -529,21 +529,27 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 `;
 
 export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
+  const layer = canvas.parentElement;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const compact = window.matchMedia("(max-width: 960px), (pointer: coarse), (hover: none)");
+  let { width, height } = layer.getBoundingClientRect();
+  let devicePixelRatio = window.devicePixelRatio || 1;
 
-  function measureViewport() {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
+  function measureSurface() {
     const limit = compact.matches ? Math.min(1, Math.sqrt(COMPACT_PIXEL_BUDGET / (width * height))) : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, limit);
+    const dpr = Math.min(devicePixelRatio, limit);
     return {
-      w: Math.max(1, Math.floor(width * dpr)), h: Math.max(1, Math.floor(height * dpr)), dpr,
-      compact: compact.matches, reducedMotion: reducedMotion.matches, hidden: document.hidden,
+      w: Math.max(1, Math.floor(width * dpr)),
+      h: Math.max(1, Math.floor(height * dpr)),
+      dpr,
+      compact: compact.matches,
     };
   }
 
-  let view = { ...measureViewport(), scene: 0, activity: 0.25, paused: false, pointerX: 0, pointerY: 0 };
+  let view = {
+    ...measureSurface(), reducedMotion: reducedMotion.matches, hidden: document.hidden,
+    scene: 0, activity: 0.25, paused: false, pointerX: 0, pointerY: 0,
+  };
   let renderer = null;
   let backend = "initializing";
   let releaseGpu = null;
@@ -554,16 +560,42 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
   let pointerY = 0;
 
   function updateView(changes) {
+    if (Object.keys(changes).every((key) => changes[key] === view[key])) return;
     view = { ...view, ...changes };
     renderer?.update(view);
   }
-  function onViewportChange() {
-    updateView(measureViewport());
+
+  function updateSurface(rect) {
+    width = rect.width;
+    height = rect.height;
+    updateView(measureSurface());
   }
+
+  // The layer uses the large viewport, so browser toolbar movement doesn't resize the scene.
+  const resizeObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(([entry]) => updateSurface(entry.contentRect))
+    : null;
+  resizeObserver?.observe(layer);
+
+  function onWindowResize() {
+    const ratio = window.devicePixelRatio || 1;
+    if (resizeObserver && ratio === devicePixelRatio) return;
+    devicePixelRatio = ratio;
+    updateSurface(layer.getBoundingClientRect());
+  }
+
+  function onMotionChange() {
+    updateView({ reducedMotion: reducedMotion.matches, hidden: document.hidden });
+  }
+
+  function onCompactChange() {
+    updateView(measureSurface());
+  }
+
   function onPointer(event) {
-    if (view.reducedMotion || view.paused || view.hidden) return;
-    pointerX = event.clientX / Math.max(1, window.innerWidth) * 2 - 1;
-    pointerY = 1 - event.clientY / Math.max(1, window.innerHeight) * 2;
+    if (event.pointerType !== "mouse" || view.reducedMotion || view.paused || view.hidden) return;
+    pointerX = event.clientX / Math.max(1, width) * 2 - 1;
+    pointerY = 1 - event.clientY / Math.max(1, height) * 2;
     if (!pointerFrame) {
       pointerFrame = requestAnimationFrame(() => {
         pointerFrame = 0;
@@ -571,10 +603,10 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       });
     }
   }
-  document.addEventListener("visibilitychange", onViewportChange);
-  reducedMotion.addEventListener("change", onViewportChange);
-  compact.addEventListener("change", onViewportChange);
-  window.addEventListener("resize", onViewportChange);
+  document.addEventListener("visibilitychange", onMotionChange);
+  reducedMotion.addEventListener("change", onMotionChange);
+  compact.addEventListener("change", onCompactChange);
+  window.addEventListener("resize", onWindowResize);
   window.addEventListener("pointermove", onPointer, { passive: true });
   window.addEventListener("pointerdown", onPointer, { passive: true });
 
@@ -787,10 +819,11 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       releaseGpu?.();
       releaseGpu = null;
       cancelAnimationFrame(pointerFrame);
-      document.removeEventListener("visibilitychange", onViewportChange);
-      reducedMotion.removeEventListener("change", onViewportChange);
-      compact.removeEventListener("change", onViewportChange);
-      window.removeEventListener("resize", onViewportChange);
+      resizeObserver?.disconnect();
+      document.removeEventListener("visibilitychange", onMotionChange);
+      reducedMotion.removeEventListener("change", onMotionChange);
+      compact.removeEventListener("change", onCompactChange);
+      window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("pointerdown", onPointer);
     },

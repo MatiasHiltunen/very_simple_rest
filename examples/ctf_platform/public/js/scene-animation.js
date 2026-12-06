@@ -1,5 +1,6 @@
 // The same clock and frame budget drive WebGPU, Canvas 2D, and the canvas worker.
 const COMPACT_FRAME_MS = 1000 / 20;
+const SCENE_TRANSITION_SECONDS = 0.42;
 
 export function createSceneAnimation(canvas, initialView, draw) {
   let view = initialView;
@@ -42,7 +43,7 @@ export function createSceneAnimation(canvas, initialView, draw) {
       frame.elapsed += dt;
       frame.mouseX += (view.pointerX - frame.mouseX) * Math.min(1, dt * 4.5);
       frame.mouseY += (view.pointerY - frame.mouseY) * Math.min(1, dt * 4.5);
-      frame.blend = Math.min(1, frame.blend + dt * 1.65);
+      frame.blend = Math.min(1, frame.blend + dt / SCENE_TRANSITION_SECONDS);
       frame.pulse = Math.max(0, frame.pulse - dt * 0.95);
     }
 

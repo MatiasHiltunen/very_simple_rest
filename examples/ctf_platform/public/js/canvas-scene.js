@@ -384,7 +384,21 @@ export function createCanvasScene(canvas) {
     ctx.fillRect(cx - 7 * dpr, cy - 7 * dpr, 14 * dpr, 14 * dpr);
   };
 
-  return ({ elapsed, mouseX, mouseY, pulse }, { w, h, dpr, scene }) => {
+  let renderedScene = null;
+  let renderedWidth = 0;
+  let renderedHeight = 0;
+  let outgoingFrame = null;
+
+  return ({ elapsed, mouseX, mouseY, pulse, blend }, { w, h, dpr, scene }) => {
+    const sameSize = renderedWidth === w && renderedHeight === h;
+    if (blend >= 1 || !sameSize) {
+      outgoingFrame = null;
+    } else if (scene !== renderedScene) {
+      // Copy the last composited frame once so the worker only draws one scene per frame.
+      outgoingFrame ??= makeSurface(w, h);
+      outgoingFrame.getContext("2d", { alpha: false }).drawImage(canvas, 0, 0);
+    }
+
     ctx.save();
     ctx.drawImage(getGridBackdrop(w, h, dpr), 0, 0);
 
@@ -418,6 +432,13 @@ export function createCanvasScene(canvas) {
       ctx.stroke();
     }
 
+    if (outgoingFrame) {
+      ctx.globalAlpha = 1 - blend * blend * (3 - 2 * blend);
+      ctx.drawImage(outgoingFrame, 0, 0);
+    }
     ctx.restore();
+    renderedScene = scene;
+    renderedWidth = w;
+    renderedHeight = h;
   };
 }

@@ -82,6 +82,7 @@ test("worker owns the canvas once and an asynchronous failure retries 2D on a fr
   let attemptedContext;
   const fresh = { getContext(type) { attemptedContext = type; return null; }, remove() {} };
   const canvas = {
+    parentElement: { getBoundingClientRect: () => ({ width: 390, height: 844 }) },
     transferControlToOffscreen() { transfers++; return surface; },
     cloneNode() { return fresh; },
     replaceWith(next) { assert.equal(next, fresh); },
@@ -109,4 +110,62 @@ test("worker owns the canvas once and an asynchronous failure retries 2D on a fr
   } finally {
     engine.destroy();
   }
+});
+
+test("toolbar and touch events leave the background unchanged while rotation resizes it", async (t) => {
+  const win = Object.assign(new EventTarget(), {
+    innerWidth: 390,
+    innerHeight: 744,
+    devicePixelRatio: 3,
+    matchMedia: (query) => Object.assign(new EventTarget(), { matches: !query.includes("reduced-motion") }),
+  });
+  const initialSize = { width: 390, height: 844 };
+  const layer = { getBoundingClientRect: () => initialSize };
+  const views = [];
+  let resize;
+  let disconnected = false;
+  installGlobals(t, {
+    window: win,
+    document: Object.assign(new EventTarget(), { hidden: false }),
+    navigator: {},
+    Worker: class {
+      postMessage({ view }) { views.push(view); }
+      terminate() {}
+    },
+    ResizeObserver: class {
+      constructor(callback) { resize = callback; }
+      observe(element) { assert.equal(element, layer); }
+      disconnect() { disconnected = true; }
+    },
+    requestAnimationFrame() { assert.fail("touch must not trigger background parallax"); },
+    cancelAnimationFrame() {},
+  });
+  const engine = createWebGpuBackground({
+    parentElement: layer,
+    transferControlToOffscreen: () => ({}),
+  });
+
+  try {
+    await Promise.resolve();
+    assert.equal(views.length, 1);
+    const [initialView] = views;
+    assert.equal(initialView.h, Math.floor(initialSize.height * initialView.dpr));
+    for (const height of [760, 810, 844, 744]) {
+      win.innerHeight = height;
+      win.dispatchEvent(new Event("resize"));
+    }
+    win.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerType: "touch", clientX: 100, clientY: 400 }));
+    resize([{ contentRect: initialSize }]);
+    assert.equal(views.length, 1);
+
+    resize([{ contentRect: { width: 844, height: 390 } }]);
+    assert.equal(views.length, 2);
+    const [, rotatedView] = views;
+    assert.equal(rotatedView.w, initialView.h);
+    assert.equal(rotatedView.h, initialView.w);
+    assert.ok(rotatedView.w * rotatedView.h <= 240_000);
+  } finally {
+    engine.destroy();
+  }
+  assert.ok(disconnected);
 });
