@@ -2,6 +2,8 @@
  * FlagForge CTF — Accessible Modals, Confirm Dialogs, Toasts & Skeletons
  */
 
+import { translate } from "./i18n.js";
+
 import { escapeHtml } from "./utils.js";
 
 let lastFocusedBeforeModal = null;
@@ -17,12 +19,12 @@ export function showToast(message, kind = "info") {
   setTimeout(() => el.remove(), 4600);
 }
 
-export async function copyText(text, label = "Copied to clipboard") {
+export async function copyText(text, label = translate("Copied to clipboard")) {
   try {
     await navigator.clipboard.writeText(text);
     showToast(label, "success");
   } catch {
-    showToast(`Copy manually: ${text}`, "info");
+    showToast(translate("Copy manually: {text}", { text: text }), "info");
   }
 }
 
@@ -60,7 +62,7 @@ export function openModal(title, htmlContent, bindEvents, { onClose } = {}) {
   body.querySelectorAll("[data-copy-code]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const pre = body.querySelector(`#${btn.dataset.copyCode}`);
-      if (pre) copyText(pre.textContent || "", "Code block copied.");
+      if (pre) copyText(pre.textContent || "", translate("Code block copied."));
     });
   });
 
@@ -119,10 +121,10 @@ export function closeModal() {
  * Replaces browser-native window.confirm() with a chamfered CyberLab dialog.
  */
 export function confirmAction({
-  title = "CONFIRM ACTION",
-  message = "Are you sure you want to proceed?",
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  title = translate("CONFIRM ACTION"),
+  message = translate("Are you sure you want to proceed?"),
+  confirmLabel = translate("Confirm"),
+  cancelLabel = translate("Cancel"),
   danger = true,
 }) {
   return new Promise((resolve) => {
@@ -178,7 +180,7 @@ export async function withButtonBusy(button, busyText, fn) {
 
 export function renderSkeletonCards(count = 3) {
   return `
-    <div class="grid-cards" aria-busy="true" aria-label="Loading telemetry">
+    <div class="grid-cards" aria-busy="true" aria-label="${escapeHtml(translate("Loading telemetry"))}">
       ${Array.from(
         { length: count },
         () => `

@@ -9,6 +9,8 @@
  *              post-registration captures (<= 45s)
  */
 
+import { enumLabel, translate } from "./i18n.js";
+
 export function computeIntegrityReport({
   scopedSolves,
   scopedRegs,
@@ -55,12 +57,12 @@ export function computeIntegrityReport({
     const tags = teamIds.map((id) => `[${teamById.get(id)?.tag || id}]`).join(", ");
     alerts.push({
       severity: sharedEvents.size > 0 ? "critical" : "medium",
-      signal: sharedEvents.size > 0 ? "SAME-EVENT MULTI-SQUAD COLLUSION" : "MULTI-SQUAD MEMBERSHIP",
-      subject: u ? u.email : `User #${uid}`,
+      signal: sharedEvents.size > 0 ? translate("SAME-EVENT MULTI-SQUAD COLLUSION") : translate("MULTI-SQUAD MEMBERSHIP"),
+      subject: u ? u.email : translate("User #{id}", { id: String(uid) }),
       evidence:
         sharedEvents.size > 0
-          ? `Member of ${teamIds.length} squads (${tags}) competing in the same event`
-          : `Active across ${teamIds.length} squads (${tags})`,
+          ? translate("Member of {value} squads ({tags}) competing in the same event", { value: teamIds.length, tags: tags })
+          : translate("Active across {value} squads ({tags})", { value: teamIds.length, tags: tags }),
       time: null,
       userId: uid,
       teamId: teamIds[0],
@@ -83,11 +85,9 @@ export function computeIntegrityReport({
         const prevCh = chById.get(prev.challenge_id);
         alerts.push({
           severity: "critical",
-          signal: "RAPID-FIRE BURST CAPTURE",
-          subject: team ? `[${team.tag}] ${team.name}` : `Squad #${s.team_id}`,
-          evidence: `Solved "${ch?.title || `#${s.challenge_id}`}" ${deltaSec}s after "${
-            prevCh?.title || `#${prev.challenge_id}`
-          }" (op: ${s.solver_handle})`,
+          signal: translate("RAPID-FIRE BURST CAPTURE"),
+          subject: team ? `[${team.tag}] ${team.name}` : translate("Squad #{id}", { id: String(s.team_id) }),
+          evidence: translate("Solved \"{value}\" {deltaSec}s after \"{value3}\" (op: {solverhandle})", { value: ch?.title || `#${s.challenge_id}`, deltaSec: deltaSec, value3: prevCh?.title || `#${prev.challenge_id}`, solverhandle: s.solver_handle }),
           time: s.created_at,
           solveId: s.id,
           teamId: s.team_id,
@@ -116,9 +116,9 @@ export function computeIntegrityReport({
         const tB = teamById.get(b.team_id);
         alerts.push({
           severity: "high",
-          signal: "CORRELATED CROSS-SQUAD CAPTURE",
+          signal: translate("CORRELATED CROSS-SQUAD CAPTURE"),
           subject: `${tA ? `[${tA.tag}]` : `#${a.team_id}`} ↔ ${tB ? `[${tB.tag}]` : `#${b.team_id}`}`,
-          evidence: `Both captured ${ch.difficulty.toUpperCase()} target "${ch.title}" within ${deltaSec}s (possible flag sharing)`,
+          evidence: translate("Both captured {value} target \"{title}\" within {deltaSec}s (possible flag sharing)", { value: enumLabel("difficulty", ch.difficulty), title: ch.title, deltaSec: deltaSec }),
           time: b.created_at,
           solveId: b.id,
           teamId: b.team_id,
@@ -134,9 +134,9 @@ export function computeIntegrityReport({
       const ch = chById.get(s.challenge_id);
       alerts.push({
         severity: "high",
-        signal: "UNVERIFIED HIGH-VALUE CAPTURE",
+        signal: translate("UNVERIFIED HIGH-VALUE CAPTURE"),
         subject: u.email,
-        evidence: `Unverified operator captured "${ch?.title || `#${s.challenge_id}`}" (+${s.awarded_points} PTS)`,
+        evidence: translate("Unverified operator captured \"{value}\" (+{awardedpoints} PTS)", { value: ch?.title || `#${s.challenge_id}`, awardedpoints: s.awarded_points }),
         time: s.created_at,
         solveId: s.id,
         userId: u.id,
@@ -156,9 +156,9 @@ export function computeIntegrityReport({
       const u = userById.get(uid);
       alerts.push({
         severity: "medium",
-        signal: "OPERATOR CALLSIGN DRIFT",
-        subject: u ? u.email : `User #${uid}`,
-        evidence: `Submitted captures under ${handleSet.size} different callsigns: ${Array.from(handleSet).join(", ")}`,
+        signal: translate("OPERATOR CALLSIGN DRIFT"),
+        subject: u ? u.email : translate("User #{id}", { id: String(uid) }),
+        evidence: translate("Submitted captures under {size} different callsigns: {value}", { size: handleSet.size, value: Array.from(handleSet).join(", ") }),
         time: null,
         userId: uid,
       });
@@ -179,9 +179,9 @@ export function computeIntegrityReport({
         const ch = chById.get(s.challenge_id);
         alerts.push({
           severity: "medium",
-          signal: "IMMEDIATE POST-REGISTRATION CAPTURE",
-          subject: team ? `[${team.tag}] ${team.name}` : `Squad #${s.team_id}`,
-          evidence: `Captured "${ch?.title || `#${s.challenge_id}`}" ${deltaSec}s after event registration`,
+          signal: translate("IMMEDIATE POST-REGISTRATION CAPTURE"),
+          subject: team ? `[${team.tag}] ${team.name}` : translate("Squad #{id}", { id: String(s.team_id) }),
+          evidence: translate("Captured \"{value}\" {deltaSec}s after event registration", { value: ch?.title || `#${s.challenge_id}`, deltaSec: deltaSec }),
           time: s.created_at,
           solveId: s.id,
           teamId: s.team_id,

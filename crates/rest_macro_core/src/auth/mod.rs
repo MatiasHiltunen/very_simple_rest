@@ -9,6 +9,7 @@ pub mod handlers;
 mod helpers;
 mod jwt;
 mod migrations;
+mod page_locale;
 mod pages;
 mod routing;
 mod runtime;

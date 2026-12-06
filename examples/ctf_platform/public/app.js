@@ -1,3 +1,4 @@
+import { formatNumber, initLocalization, enumLabel, plural, translate } from "./js/i18n.js";
 import {
   ApiError,
   ArchiveChallenge,
@@ -68,6 +69,7 @@ import {
 } from "./charts.js";
 import {
   MAX_CHALLENGE_FILE_BYTES,
+  UserFacingError,
   apiErrorMessage,
   computeSha256Hex,
   escapeHtml,
@@ -110,12 +112,12 @@ const STORAGE_LIVE_SYNC_KEY = "flagforge_live_sync";
 const STORAGE_GPU_PAUSED_KEY = "flagforge_gpu_paused";
 
 const VIEW_LABELS = {
-  events: "OVERVIEW",
-  challenges: "CHALLENGES",
-  scoreboard: "ANALYSIS",
-  teams: "NETWORK",
-  account: "ACCOUNT",
-  organizer: "LAB STUDIO",
+  events: translate("OVERVIEW"),
+  challenges: translate("CHALLENGES"),
+  scoreboard: translate("ANALYSIS"),
+  teams: translate("NETWORK"),
+  account: translate("ACCOUNT"),
+  organizer: translate("LAB STUDIO"),
 };
 
 const CATEGORIES = ["web", "crypto", "pwn", "rev", "forensics", "osint", "misc"];
@@ -123,7 +125,7 @@ const DIFFICULTIES = ["easy", "medium", "hard", "insane"];
 const EVENT_STATUSES = ["draft", "upcoming", "live", "ended"];
 
 let bgEngine = null;
-let gpuBackendLabel = "GPU // INIT";
+let gpuBackendLabel = translate("GPU // INIT");
 let liveSyncTimer = null;
 let countdownTimer = null;
 let activeChallengeModalId = null;
@@ -190,7 +192,7 @@ async function uploadAndAttachChallengeFiles(challengeId, files, description = n
   let uploadedCount = 0;
   for (const file of files) {
     if (file.size > MAX_CHALLENGE_FILE_BYTES) {
-      throw new Error(`"${file.name}" exceeds 25 MiB upload limit (${formatBytes(file.size)}).`);
+      throw new UserFacingError(translate("\"{name}\" exceeds 25 MiB upload limit ({size}).", { name: file.name, size: formatBytes(file.size) }));
     }
     const sha256 = await computeSha256Hex(file);
     const form = new FormData();
@@ -505,8 +507,8 @@ async function renderLoadedView() {
     renderCurrentView();
   } catch (error) {
     if (version !== renderVersion) return;
-    panel.innerHTML = `<div class="empty-state" role="status"><p>${escapeHtml(apiErrorMessage(error, "Could not load view"))}</p>
-      <button class="btn btn-sm" type="button">Retry</button></div>`;
+    panel.innerHTML = `<div class="empty-state" role="status"><p>${escapeHtml(apiErrorMessage(error, translate("Could not load view")))}</p>
+      <button class="btn btn-sm" type="button">${translate("Retry")}</button></div>`;
     panel.querySelector("button").addEventListener("click", refreshAllData);
   }
 }
@@ -577,7 +579,7 @@ function applyLiveSyncUi() {
   const btn = document.getElementById("btn-live-sync");
   const dot = document.getElementById("live-sync-dot");
   if (btn) {
-    btn.textContent = state.liveSync ? "LIVE SYNC: ON" : "LIVE SYNC: OFF";
+    btn.textContent = state.liveSync ? translate("LIVE SYNC: ON") : translate("LIVE SYNC: OFF");
     btn.classList.toggle("is-off", !state.liveSync);
   }
   dot?.classList.toggle("is-paused", !state.liveSync);
@@ -587,7 +589,7 @@ function applyGpuToggleUi() {
   const btn = document.getElementById("btn-gpu-toggle");
   const badge = document.getElementById("gpu-backend-badge");
   if (btn) btn.classList.toggle("is-off", state.gpuPaused);
-  if (badge) badge.textContent = state.gpuPaused ? "GPU FX // PAUSED" : gpuBackendLabel;
+  if (badge) badge.textContent = state.gpuPaused ? translate("GPU FX // PAUSED") : gpuBackendLabel;
 }
 
 function startBackgroundTimers() {
@@ -643,7 +645,7 @@ function applySidebarCollapsed(collapsed) {
   localStorage.setItem(STORAGE_NAV_COLLAPSED_KEY, collapsed ? "1" : "0");
   if (btn) {
     btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    btn.setAttribute("aria-label", collapsed ? "Expand navigation menu" : "Collapse navigation menu");
+    btn.setAttribute("aria-label", collapsed ? translate("Expand navigation menu") : translate("Collapse navigation menu"));
   }
   syncCollapsedNavTooltips();
 }
@@ -670,7 +672,7 @@ function setView(viewName, { skipHash = false } = {}) {
   setMobileNavOpen(false);
   bgEngine?.setScene(viewName);
   const mobileLabel = document.getElementById("mobile-active-view");
-  if (mobileLabel) mobileLabel.textContent = `// ${VIEW_LABELS[viewName] || "OVERVIEW"}`;
+  if (mobileLabel) mobileLabel.textContent = `// ${VIEW_LABELS[viewName] || translate("OVERVIEW")}`;
   document.querySelectorAll(".side-link").forEach((tab) => {
     const active = tab.dataset.view === viewName;
     tab.classList.toggle("is-active", active);
@@ -731,7 +733,7 @@ function renderChrome() {
   if (state.account) {
     authEl.innerHTML = `
       <div class="operator-badge" id="btn-open-account-card" role="button" tabindex="0" title="${escapeHtml(
-        `${state.account.email} — Manage account`
+        translate("{email} — Manage account", { email: state.account.email })
       )}">
         <span class="operator-compact-icon" aria-hidden="true">
           <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -739,17 +741,15 @@ function renderChrome() {
             <path d="M3.5 17c.8-3.4 3.3-5 6.5-5s5.7 1.6 6.5 5" />
           </svg>
         </span>
-        <div class="micro-label">${admin ? "ADMIN OPERATOR" : "PLAYER SESSION"}</div>
+        <div class="micro-label">${admin ? translate("ADMIN OPERATOR") : translate("PLAYER SESSION")}</div>
         <div class="operator-email" title="${escapeHtml(state.account.email)}">${escapeHtml(
       state.account.email
     )}</div>
-        <div class="operator-sub">${
-          state.account.email_verified ? "&#10003; VERIFIED" : "! UNVERIFIED"
-        } &middot; ACCOUNT &rarr;</div>
+        <div class="operator-sub">${translate("{value} · ACCOUNT →", { value: state.account.email_verified ? translate("✓ VERIFIED") : translate("! UNVERIFIED") })}</div>
       </div>
-      <button class="btn btn-sm" id="btn-logout" title="Sign Out">
-        <span class="btn-full-label">Sign Out</span>
-        <span class="btn-short-label">OUT</span>
+      <button class="btn btn-sm" id="btn-logout" title="${escapeHtml(translate("Sign Out"))}">
+        <span class="btn-full-label">${translate("Sign Out")}</span>
+        <span class="btn-short-label">${translate("OUT")}</span>
       </button>
     `;
     const badge = document.getElementById("btn-open-account-card");
@@ -760,13 +760,13 @@ function renderChrome() {
     document.getElementById("btn-logout").addEventListener("click", handleLogout);
   } else {
     authEl.innerHTML = `
-      <button class="btn btn-sm btn-primary" id="btn-open-register" title="Register Operator">
-        <span class="btn-full-label">Register Operator</span>
-        <span class="btn-short-label">REG</span>
+      <button class="btn btn-sm btn-primary" id="btn-open-register" title="${escapeHtml(translate("Register Operator"))}">
+        <span class="btn-full-label">${translate("Register Operator")}</span>
+        <span class="btn-short-label">${translate("REG")}</span>
       </button>
-      <button class="btn btn-sm" id="btn-open-login" title="Sign In">
-        <span class="btn-full-label">Sign In</span>
-        <span class="btn-short-label">IN</span>
+      <button class="btn btn-sm" id="btn-open-login" title="${escapeHtml(translate("Sign In"))}">
+        <span class="btn-full-label">${translate("Sign In")}</span>
+        <span class="btn-short-label">${translate("IN")}</span>
       </button>
     `;
     document
@@ -788,13 +788,13 @@ function renderChrome() {
     if (state.account) {
       mobileQuick.innerHTML = `
         <button type="button" class="btn btn-sm" id="btn-mobile-account">
-          ${activeTeam ? `[${escapeHtml(activeTeam.tag)}]` : admin ? "ADMIN" : "ACCOUNT"}
+          ${activeTeam ? `[${escapeHtml(activeTeam.tag)}]` : admin ? translate("ADMIN") : translate("ACCOUNT")}
         </button>
       `;
       mobileQuick.querySelector("#btn-mobile-account")?.addEventListener("click", () => setView("account"));
     } else {
       mobileQuick.innerHTML = `
-        <button type="button" class="btn btn-sm btn-primary" id="btn-mobile-signin">Sign In</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-mobile-signin" aria-label="${escapeHtml(translate("Sign In"))}">${translate("Sign in")}</button>
       `;
       mobileQuick.querySelector("#btn-mobile-signin")?.addEventListener("click", () => openAuthModal("login"));
     }
@@ -829,30 +829,30 @@ function renderCurrentView() {
 function openAuthModal(mode = "login") {
   if (mode === "reset") {
     openModal(
-      "CREDENTIALS // PASSWORD RECOVERY",
+      translate("CREDENTIALS // PASSWORD RECOVERY"),
       `
         <form id="reset-request-form" class="form-grid">
-          <div class="micro-label">STEP 01 // REQUEST RECOVERY TOKEN</div>
+          <div class="micro-label">${translate("STEP 01 // REQUEST RECOVERY TOKEN")}</div>
           <div class="field-group">
-            <label for="reset-email">Operator Email</label>
-            <input id="reset-email" type="email" required placeholder="operator@flagforge.local" autocomplete="email" />
+            <label for="reset-email">${translate("Operator Email")}</label>
+            <input id="reset-email" type="email" required placeholder="${escapeHtml(translate("operator@flagforge.local"))}" autocomplete="email" />
           </div>
-          <button type="submit" class="btn btn-sm btn-primary">Send Reset Token</button>
+          <button type="submit" class="btn btn-sm btn-primary">${translate("Send Reset Token")}</button>
         </form>
         <hr class="divider" />
         <form id="reset-confirm-form" class="form-grid">
-          <div class="micro-label">STEP 02 // APPLY RECOVERY TOKEN</div>
+          <div class="micro-label">${translate("STEP 02 // APPLY RECOVERY TOKEN")}</div>
           <div class="field-group">
-            <label for="reset-token">Reset Token</label>
-            <input id="reset-token" type="text" required class="mono" placeholder="Paste recovery token" />
+            <label for="reset-token">${translate("Reset Token")}</label>
+            <input id="reset-token" type="text" required class="mono" placeholder="${escapeHtml(translate("Paste recovery token"))}" />
           </div>
           <div class="field-group">
-            <label for="reset-new-pw">New Password (min 8 chars)</label>
+            <label for="reset-new-pw">${translate("New Password (min 8 chars)")}</label>
             <input id="reset-new-pw" type="password" required minlength="8" autocomplete="new-password" />
           </div>
           <div class="card-actions">
-            <button type="submit" class="btn btn-primary">Update Password</button>
-            <button type="button" class="btn" id="btn-back-login">Back to Sign In</button>
+            <button type="submit" class="btn btn-primary">${translate("Update Password")}</button>
+            <button type="button" class="btn" id="btn-back-login">${translate("Back to Sign In")}</button>
           </div>
         </form>
       `,
@@ -864,9 +864,9 @@ function openAuthModal(mode = "login") {
             await requestPasswordReset(client, {
               body: { email: body.querySelector("#reset-email").value.trim() },
             });
-            showToast("If the account exists, a password reset token has been dispatched.", "success");
+            showToast(translate("If the account exists, a password reset token has been dispatched."), "success");
           } catch (error) {
-            showToast(apiErrorMessage(error, "Could not request password reset"), "error");
+            showToast(apiErrorMessage(error, translate("Could not request password reset")), "error");
           }
         });
         body.querySelector("#reset-confirm-form").addEventListener("submit", async (e) => {
@@ -878,10 +878,10 @@ function openAuthModal(mode = "login") {
                 new_password: body.querySelector("#reset-new-pw").value,
               },
             });
-            showToast("Password updated. Authenticate with your new credentials.", "success");
+            showToast(translate("Password updated. Authenticate with your new credentials."), "success");
             openAuthModal("login");
           } catch (error) {
-            showToast(apiErrorMessage(error, "Password reset failed"), "error");
+            showToast(apiErrorMessage(error, translate("Password reset failed")), "error");
           }
         });
       }
@@ -891,24 +891,24 @@ function openAuthModal(mode = "login") {
 
   const isRegister = mode === "register";
   openModal(
-    isRegister ? "REGISTER // NEW OPERATOR" : "AUTHENTICATE // OPERATOR SIGN IN",
+    isRegister ? translate("REGISTER // NEW OPERATOR") : translate("AUTHENTICATE // OPERATOR SIGN IN"),
     `
       <form id="auth-form" class="form-grid">
         <div class="field-group">
-          <label for="auth-email">Email</label>
-          <input id="auth-email" type="email" required placeholder="operator@flagforge.local" autocomplete="email" />
+          <label for="auth-email">${translate("Email")}</label>
+          <input id="auth-email" type="email" required placeholder="${escapeHtml(translate("operator@flagforge.local"))}" autocomplete="email" />
         </div>
         <div class="field-group">
-          <label for="auth-password">Password</label>
-          <input id="auth-password" type="password" required minlength="8" placeholder="Minimum 8 characters" autocomplete="${
+          <label for="auth-password">${translate("Password")}</label>
+          <input id="auth-password" type="password" required minlength="8" placeholder="${escapeHtml(translate("Minimum 8 characters"))}" autocomplete="${
             isRegister ? "new-password" : "current-password"
           }" />
         </div>
         ${
           isRegister
             ? `<div class="field-group">
-                <label for="auth-handle">Callsign / Handle</label>
-                <input id="auth-handle" type="text" minlength="2" maxlength="48" placeholder="e.g. cyber_fox" value="${escapeHtml(
+                <label for="auth-handle">${translate("Callsign / Handle")}</label>
+                <input id="auth-handle" type="text" minlength="2" maxlength="48" placeholder="${escapeHtml(translate("e.g. cyber_fox"))}" value="${escapeHtml(
                   state.playerHandle
                 )}" />
               </div>`
@@ -916,12 +916,12 @@ function openAuthModal(mode = "login") {
         }
         <div class="card-actions">
           <button type="submit" class="btn btn-primary">${
-            isRegister ? "Register &amp; Authenticate" : "Authenticate"
+            isRegister ? translate("Register &amp; Authenticate") : translate("Authenticate")
           }</button>
           <button type="button" class="btn" id="btn-switch-auth">
-            ${isRegister ? "Have credentials? Sign In" : "New operator? Register"}
+            ${isRegister ? translate("Have credentials? Sign In") : translate("New operator? Register")}
           </button>
-          ${!isRegister ? `<button type="button" class="btn btn-sm" id="btn-forgot-pw">Reset Password</button>` : ""}
+          ${!isRegister ? `<button type="button" class="btn btn-sm" id="btn-forgot-pw">${translate("Reset Password")}</button>` : ""}
         </div>
       </form>
     `,
@@ -945,10 +945,10 @@ function openAuthModal(mode = "login") {
           }
           await loginUser(client, { body: { email, password } });
           closeModal();
-          showToast(isRegister ? "Operator registered & authenticated." : "Session authenticated.", "success");
+          showToast(isRegister ? translate("Operator registered & authenticated.") : translate("Session authenticated."), "success");
           await refreshAllData();
         } catch (error) {
-          showToast(apiErrorMessage(error, "Authentication failed"), "error");
+          showToast(apiErrorMessage(error, translate("Authentication failed")), "error");
         }
       });
     }
@@ -960,7 +960,7 @@ async function handleLogout() {
     await logoutUser(client);
   } catch (error) {
     if (error.status !== 401) {
-      showToast(apiErrorMessage(error, "Could not end the session"), "error");
+      showToast(apiErrorMessage(error, translate("Could not end the session")), "error");
       return;
     }
   }
@@ -968,7 +968,7 @@ async function handleLogout() {
   state.activeTeamId = null;
   state.adminUsers = [];
   localStorage.removeItem(STORAGE_TEAM_KEY);
-  showToast("Session terminated.", "info");
+  showToast(translate("Session terminated."), "info");
   await refreshAllData();
 }
 
@@ -988,56 +988,56 @@ function renderEventsView() {
   container.innerHTML = `
     <section class="hud-panel overview-hero">
       <div>
-        <div class="eyebrow">SYSTEM OVERVIEW</div>
+        <div class="eyebrow">${translate("SYSTEM OVERVIEW")}</div>
         <h1 class="display-title">FLAGFORGE</h1>
-        <p class="display-sub">ADVANCED CYBER CTF OPERATIONS</p>
+        <p class="display-sub">${translate("ADVANCED CYBER CTF OPERATIONS")}</p>
 
         <div class="kpi-strip">
           <div class="kpi-item">
-            <span class="kpi-label">EVENTS</span>
+            <span class="kpi-label">${translate("EVENTS")}</span>
             <span class="kpi-value">${state.events.length}</span>
-            <span class="kpi-delta">&#9650; ${liveCount} LIVE</span>
+            <span class="kpi-delta">${translate("▲ {liveCount} LIVE", { liveCount: liveCount })}</span>
           </div>
           <div class="kpi-item">
-            <span class="kpi-label">CHALLENGES</span>
+            <span class="kpi-label">${translate("CHALLENGES")}</span>
             <span class="kpi-value">${publishedChallenges}</span>
-            <span class="kpi-delta">&#9650; PUBLISHED</span>
+            <span class="kpi-delta">${translate("▲ PUBLISHED")}</span>
           </div>
           <div class="kpi-item">
-            <span class="kpi-label">TEAMS</span>
+            <span class="kpi-label">${translate("TEAMS")}</span>
             <span class="kpi-value">${state.teams.length}</span>
-            <span class="kpi-delta">${state.memberCount} OPERATORS</span>
+            <span class="kpi-delta">${translate("{memberCount} OPERATORS", { memberCount: state.memberCount })}</span>
           </div>
           <div class="kpi-item">
-            <span class="kpi-label">SOLVES</span>
+            <span class="kpi-label">${translate("SOLVES")}</span>
             <span class="kpi-value">${state.solves.length}</span>
-            <span class="kpi-delta">SQL-VERIFIED</span>
+            <span class="kpi-delta">${translate("SQL-VERIFIED")}</span>
           </div>
         </div>
 
         <div class="card-actions">
           ${
             !state.account
-              ? `<button class="btn btn-primary" id="hero-register">Register Operator</button>
-                 <button class="btn" id="hero-login">Sign In</button>`
+              ? `<button class="btn btn-primary" id="hero-register">${translate("Register Operator")}</button>
+                 <button class="btn" id="hero-login">${translate("Sign In")}</button>`
               : !activeTeam
-                ? `<button class="btn btn-primary" id="hero-create-team">Form / Join Squad</button>`
-                : `<button class="btn btn-primary" id="hero-open-challenges">Enter Challenge Matrix &rarr;</button>`
+                ? `<button class="btn btn-primary" id="hero-create-team">${translate("Form / Join Squad")}</button>`
+                : `<button class="btn btn-primary" id="hero-open-challenges">${translate("Enter Challenge Matrix →")}</button>`
           }
           ${
             isAdmin()
-              ? `<button class="btn" id="hero-open-studio">Open Lab Studio</button>
-                 <a class="btn" href="/docs" target="_blank" rel="noreferrer">API Docs</a>`
+              ? `<button class="btn" id="hero-open-studio">${translate("Open Lab Studio")}</button>
+                 <a class="btn" href="/docs" target="_blank" rel="noreferrer">${translate("API Docs")}</a>`
               : state.account
-                ? `<button class="btn" id="hero-open-account">Operator Account</button>`
+                ? `<button class="btn" id="hero-open-account">${translate("Operator Account")}</button>`
                 : ""
           }
         </div>
       </div>
 
       <div class="hud-viewport-window" aria-hidden="true">
-        <span class="hud-coord-tag">ORBITAL TELEMETRY</span>
-        <span class="hud-coord-tag">${liveCount} LIVE OP${liveCount === 1 ? "" : "S"} &middot; ${publishedChallenges} TARGETS &middot; ${state.solves.length} CAPTURES</span>
+        <span class="hud-coord-tag">${translate("ORBITAL TELEMETRY")}</span>
+        <span class="hud-coord-tag">${translate("{liveCount} LIVE OP{pluralSuffix} · {publishedChallenges} TARGETS · {value} CAPTURES", { liveCount: liveCount, pluralSuffix: liveCount === 1 ? "" : "S", publishedChallenges: publishedChallenges, value: state.solves.length })}</span>
       </div>
     </section>
 
@@ -1045,8 +1045,8 @@ function renderEventsView() {
       state.solves.length > 0
         ? `<section class="viz-panel hud-panel" style="margin-bottom: 1.5rem;">
             <div class="section-header" style="margin-bottom:0.55rem;">
-              <h2>LIVE CAPTURE VELOCITY // VERIFIED TELEMETRY</h2>
-              <button class="btn btn-sm" id="btn-hero-open-analysis">Full Analysis &rarr;</button>
+              <h2>${translate("LIVE CAPTURE VELOCITY // VERIFIED TELEMETRY")}</h2>
+              <button class="btn btn-sm" id="btn-hero-open-analysis">${translate("Full Analysis →")}</button>
             </div>
             ${renderSolveVelocityChart({ solves: state.solves })}
           </section>`
@@ -1054,15 +1054,15 @@ function renderEventsView() {
     }
 
     <div class="section-header">
-      <h2>ACTIVE OPERATIONS // EVENTS</h2>
-      <button class="btn btn-sm" id="btn-refresh-events">Sync Telemetry</button>
+      <h2>${translate("ACTIVE OPERATIONS // EVENTS")}</h2>
+      <button class="btn btn-sm" id="btn-refresh-events">${translate("Sync Telemetry")}</button>
     </div>
 
     ${
       state.events.length === 0
         ? `<div class="empty-state">
-            <p class="mono">NO OPERATIONS DEPLOYED</p>
-            <p class="small">Authenticate as an admin operator and launch Lab Studio to seed or author events.</p>
+            <p class="mono">${translate("NO OPERATIONS DEPLOYED")}</p>
+            <p class="small">${translate("Authenticate as an admin operator and launch Lab Studio to seed or author events.")}</p>
           </div>`
         : `<div class="grid-cards">
             ${state.events
@@ -1076,11 +1076,11 @@ function renderEventsView() {
                       <div>
                         <h3 class="card-title">${escapeHtml(ev.title)}</h3>
                         <div class="card-meta" style="margin-top:0.3rem;">
-                          <span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(ev.status)}</span>
+                          <span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(enumLabel("status", ev.status))}</span>
                           <span>${escapeHtml(ev.slug)}</span>
                         </div>
                       </div>
-                      <span class="points-tag">${ev.published_challenges ?? 0} CH</span>
+                      <span class="points-tag">${translate("{value} CH", { value: ev.published_challenges ?? 0 })}</span>
                     </div>
                     <p class="text-secondary small" style="margin:0;">${escapeHtml(ev.summary)}</p>
                     <div class="card-meta">
@@ -1090,26 +1090,26 @@ function renderEventsView() {
                       <span>${escapeHtml(ev.starts_at)} &rarr; ${escapeHtml(ev.ends_at)}</span>
                     </div>
                     <div class="card-meta">
-                      <span>${ev.registered_teams ?? 0} TEAMS</span>
+                      <span>${translate("{value} TEAMS", { value: ev.registered_teams ?? 0 })}</span>
                       <span>&middot;</span>
-                      <span>${ev.total_solves ?? 0} SOLVES</span>
+                      <span>${translate("{value} SOLVES", { value: ev.total_solves ?? 0 })}</span>
                       <span>&middot;</span>
-                      <span>CAP ${ev.max_team_size}</span>
+                      <span>${translate("CAP {maxteamsize}", { maxteamsize: ev.max_team_size })}</span>
                     </div>
                     <div class="card-actions">
                       <button class="btn btn-sm btn-primary" data-enter-event="${ev.id}">
-                        Enter Arena &rarr;
+                        ${translate("Enter Arena →")}
                       </button>
                       <button class="btn btn-sm" data-scoreboard-event="${ev.id}">
-                        Analysis
+                        ${translate("Analysis")}
                       </button>
                       ${
                         activeTeam && canRegister && !registered
                           ? `<button class="btn btn-sm btn-success" data-register-event="${ev.id}">
-                              Register [${escapeHtml(activeTeam.tag)}]
+                              ${translate("Register [{tag}]", { tag: escapeHtml(activeTeam.tag) })}
                             </button>`
                           : registered
-                            ? `<span class="badge badge-solved">REGISTERED</span>`
+                            ? `<span class="badge badge-solved">${translate("REGISTERED")}</span>`
                             : ""
                       }
                     </div>
@@ -1125,19 +1125,19 @@ function renderEventsView() {
         ? `
       <hr class="divider" style="margin: 1.75rem 0 1.2rem;" />
       <div class="section-header">
-        <h2>MISSION BRIEFING // ${escapeHtml(selectedEvent.title)}</h2>
-        <span class="badge badge-${escapeHtml(selectedEvent.status)}">${escapeHtml(selectedEvent.status)}</span>
+        <h2>${translate("MISSION BRIEFING // {title}", { title: escapeHtml(selectedEvent.title) })}</h2>
+        <span class="badge badge-${escapeHtml(selectedEvent.status)}">${escapeHtml(enumLabel("status", selectedEvent.status))}</span>
       </div>
       <div class="grid-2">
         <div class="hud-panel">
-          <div class="micro-label">DIRECTIVES &amp; RULES</div>
+          <div class="micro-label">${translate("DIRECTIVES & RULES")}</div>
           <div class="prompt-box" style="margin-top:0.5rem;">${renderRichPrompt(selectedEvent.description)}</div>
         </div>
         <div class="hud-panel">
-          <div class="micro-label">LIVE TRANSMISSIONS (${eventAnnouncements.length})</div>
+          <div class="micro-label">${translate("LIVE TRANSMISSIONS ({value})", { value: eventAnnouncements.length })}</div>
           ${
             eventAnnouncements.length === 0
-              ? `<p class="text-muted small" style="margin-top:0.6rem;">No transmissions logged for this operation.</p>`
+              ? `<p class="text-muted small" style="margin-top:0.6rem;">${translate("No transmissions logged for this operation.")}</p>`
               : `<div class="announcement-list" style="margin-top:0.6rem;">
                   ${[...eventAnnouncements]
                     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.id ?? 0) - (a.id ?? 0))
@@ -1146,7 +1146,7 @@ function renderEventsView() {
                         <div class="announcement-item ${ann.pinned ? "is-pinned" : ""}">
                           <div class="card-top">
                             <strong>${escapeHtml(ann.title)}</strong>
-                            ${ann.pinned ? '<span class="badge badge-upcoming">PINNED</span>' : ""}
+                            ${ann.pinned ? `<span class="badge badge-upcoming">${translate("PINNED")}</span>` : ""}
                           </div>
                           <p class="small text-secondary" style="margin:0.35rem 0 0; white-space: pre-wrap;">${renderInlineCode(
                             ann.body
@@ -1211,7 +1211,7 @@ function renderEventsView() {
 async function registerActiveTeamForEvent(eventId) {
   const activeTeam = getActiveTeam();
   if (!activeTeam) {
-    showToast("Form or join a squad before registering for an operation.", "error");
+    showToast(translate("Form or join a squad before registering for an operation."), "error");
     setView("teams");
     return;
   }
@@ -1223,10 +1223,10 @@ async function registerActiveTeamForEvent(eventId) {
         registered_by_user_id: currentUserId(),
       },
     });
-    showToast(`Squad [${activeTeam.tag}] registered for operation.`, "success");
+    showToast(translate("Squad [{tag}] registered for operation.", { tag: activeTeam.tag }), "success");
     await refreshAllData();
   } catch (error) {
-    showToast(apiErrorMessage(error, "Could not register squad"), "error");
+    showToast(apiErrorMessage(error, translate("Could not register squad")), "error");
   }
 }
 
@@ -1258,9 +1258,9 @@ function renderChallengesView() {
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">CHALLENGE MATRIX ${activeEvent ? `// ${escapeHtml(activeEvent.title)}` : ""}</h1>
+        <h1 class="view-title">${translate("CHALLENGE MATRIX {value}", { value: activeEvent ? `// ${escapeHtml(activeEvent.title)}` : "" })}</h1>
         <div class="view-subtitle" style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
-          <span>ISOLATED &middot; SERVER-VERIFIED &middot; ZERO FLAG LEAKAGE</span>
+          <span>${translate("ISOLATED · SERVER-VERIFIED · ZERO FLAG LEAKAGE")}</span>
           ${
             activeEvent
               ? `<span class="countdown-pill" data-countdown-event="${activeEvent.id}">${escapeHtml(
@@ -1273,12 +1273,12 @@ function renderChallengesView() {
       <div class="card-actions" style="margin:0; padding:0;">
         ${
           activeEvent && activeTeam && !isRegistered && ["upcoming", "live"].includes(activeEvent.status)
-            ? `<button class="btn btn-success btn-sm" id="btn-reg-arena">Register [${escapeHtml(
+            ? `<button class="btn btn-success btn-sm" id="btn-reg-arena">${translate("Register [{value}]", { value: escapeHtml(
                 activeTeam.tag
-              )}]</button>`
+              ) })}</button>`
             : ""
         }
-        <button class="btn btn-sm" id="btn-refresh-challenges">Refresh</button>
+        <button class="btn btn-sm" id="btn-refresh-challenges">${translate("Refresh")}</button>
       </div>
     </div>
 
@@ -1287,19 +1287,19 @@ function renderChallengesView() {
         ? `<div class="arena-progress-bar">
             <div>
               <div class="micro-label">${
-                activeTeam ? `SQUAD [${escapeHtml(activeTeam.tag)}] COMPLETION` : "ARENA COMPLETION"
+                activeTeam ? translate("SQUAD [{tag}] COMPLETION", { tag: escapeHtml(activeTeam.tag) }) : translate("ARENA COMPLETION")
               }</div>
               <div class="mono" style="font-size:1.15rem; color:var(--amber-bright);">
-                ${solvedCount} / ${eventChallenges.length} CAPTURED &nbsp;&middot;&nbsp; ${earnedPoints} / ${totalPoints} PTS
+                ${translate("{solvedCount} / {value} CAPTURED · {earnedPoints} / {totalPoints} PTS", { solvedCount: solvedCount, value: eventChallenges.length, earnedPoints: earnedPoints, totalPoints: totalPoints })}
               </div>
               <div class="small text-muted" style="margin-top:0.2rem;">
-                Click any target card below to inspect mission payload, hints, and submit a flag.
+                ${translate("Click any target card below to inspect mission payload, hints, and submit a flag.")}
               </div>
             </div>
             <div style="min-width:200px; flex:0.65;">
               <div style="display:flex; justify-content:space-between; margin-bottom:0.3rem;" class="mono small">
-                <span class="text-muted">PROGRESS</span>
-                <span style="color:var(--amber-bright);">${pct}%</span>
+                <span class="text-muted">${translate("PROGRESS")}</span>
+                <span style="color:var(--amber-bright);">${formatNumber(pct / 100, { style: "percent" })}</span>
               </div>
               <div class="progress-track">
                 <div class="progress-fill" style="width:${pct}%"></div>
@@ -1309,60 +1309,62 @@ function renderChallengesView() {
         : ""
     }
 
-    <div class="pill-strip" aria-label="Filter by category">
+    <div class="pill-strip" aria-label="${escapeHtml(translate("Filter by category"))}">
       <button class="filter-pill ${state.filters.category === "all" ? "is-active" : ""}" data-cat-pill="all">
-        ALL (${state.account ? `${solvedCount}/${eventChallenges.length}` : eventChallenges.length})
+        ${translate("ALL ({value})", { value: state.account ? `${solvedCount}/${eventChallenges.length}` : eventChallenges.length })}
       </button>
       ${CATEGORIES.map((cat) => {
         const catItems = eventChallenges.filter((c) => c.category === cat);
         const catSolved = catItems.filter((c) => isChallengeSolvedByActiveTeam(c.id)).length;
-        const badgeText = state.account && catItems.length > 0 ? `${catSolved}/${catItems.length}` : catItems.length;
+        const badgeText = state.account && catItems.length > 0
+          ? `${formatNumber(catSolved)}/${formatNumber(catItems.length)}`
+          : formatNumber(catItems.length);
         return `<button class="filter-pill ${
           state.filters.category === cat ? "is-active" : ""
-        }" data-cat-pill="${cat}">${cat} (${badgeText})</button>`;
+        }" data-cat-pill="${cat}">${escapeHtml(enumLabel("category", cat))} (${badgeText})</button>`;
       }).join("")}
     </div>
 
     <div class="filters-bar">
-      <select id="filter-event" aria-label="Filter by event">
+      <select id="filter-event" aria-label="${escapeHtml(translate("Filter by event"))}">
         ${state.events
           .map(
             (ev) =>
-              `<option value="${ev.id}" ${ev.id === state.selectedEventId ? "selected" : ""}>${escapeHtml(
+              `<option value="${ev.id}" ${ev.id === state.selectedEventId ? "selected" : ""}>${translate("{value} ({status} · {value3} ch)", { value: escapeHtml(
                 ev.title
-              )} (${escapeHtml(ev.status)} &middot; ${ev.published_challenges ?? 0} ch)</option>`
+              ), status: escapeHtml(enumLabel("status", ev.status)), value3: ev.published_challenges ?? 0 })}</option>`
           )
           .join("")}
       </select>
-      <select id="filter-difficulty" aria-label="Filter by difficulty">
-        <option value="all">ALL DIFFICULTIES</option>
+      <select id="filter-difficulty" aria-label="${escapeHtml(translate("Filter by difficulty"))}">
+        <option value="all">${translate("ALL DIFFICULTIES")}</option>
         ${DIFFICULTIES.map(
           (diff) =>
-            `<option value="${diff}" ${state.filters.difficulty === diff ? "selected" : ""}>${diff.toUpperCase()}</option>`
+            `<option value="${diff}" ${state.filters.difficulty === diff ? "selected" : ""}>${escapeHtml(enumLabel("difficulty", diff))}</option>`
         ).join("")}
       </select>
-      <select id="filter-sort" aria-label="Sort challenges">
-        <option value="points_asc" ${state.filters.sort === "points_asc" ? "selected" : ""}>POINTS &uarr;</option>
-        <option value="points_desc" ${state.filters.sort === "points_desc" ? "selected" : ""}>POINTS &darr;</option>
-        <option value="unsolved_first" ${state.filters.sort === "unsolved_first" ? "selected" : ""}>UNSOLVED FIRST</option>
-        <option value="solves_desc" ${state.filters.sort === "solves_desc" ? "selected" : ""}>MOST SOLVED</option>
+      <select id="filter-sort" aria-label="${escapeHtml(translate("Sort challenges"))}">
+        <option value="points_asc" ${state.filters.sort === "points_asc" ? "selected" : ""}>${translate("POINTS &uarr;")}</option>
+        <option value="points_desc" ${state.filters.sort === "points_desc" ? "selected" : ""}>${translate("POINTS &darr;")}</option>
+        <option value="unsolved_first" ${state.filters.sort === "unsolved_first" ? "selected" : ""}>${translate("UNSOLVED FIRST")}</option>
+        <option value="solves_desc" ${state.filters.sort === "solves_desc" ? "selected" : ""}>${translate("MOST SOLVED")}</option>
       </select>
       <input
         id="filter-search"
         type="search"
-        placeholder="SEARCH TARGETS (PRESS / )..."
+        placeholder="${escapeHtml(translate("SEARCH TARGETS (PRESS / )..."))}"
         value="${escapeHtml(state.filters.search)}"
         style="min-width: 210px; flex: 1;"
       />
       <label class="checkbox-pill">
         <input id="filter-hide-solved" type="checkbox" ${state.filters.hideSolved ? "checked" : ""} />
-        HIDE SOLVED
+        ${translate("HIDE SOLVED")}
       </label>
     </div>
 
     <div class="empty-state is-hidden" id="challenge-empty">
-      <p class="mono">NO TARGETS MATCH CURRENT FILTER PARAMETERS</p>
-      <p class="small">Switch operations or clear active filters.</p>
+      <p class="mono">${translate("NO TARGETS MATCH CURRENT FILTER PARAMETERS")}</p>
+      <p class="small">${translate("Switch operations or clear active filters.")}</p>
     </div>
     <div class="grid-cards" id="challenge-results">
             ${eventChallenges
@@ -1377,35 +1379,33 @@ function renderChallengesView() {
                       <div>
                         <h3 class="card-title">${escapeHtml(ch.title)}</h3>
                         <div class="card-meta" style="margin-top:0.35rem;">
-                          <span class="badge badge-category">${escapeHtml(ch.category)}</span>
+                          <span class="badge badge-category">${escapeHtml(enumLabel("category", ch.category))}</span>
                           <span class="badge badge-${escapeHtml(ch.difficulty)}">${escapeHtml(
-                  ch.difficulty
+                  enumLabel("difficulty", ch.difficulty)
                 )}</span>
                           ${
                             fileCount > 0
-                              ? `<span class="badge badge-file">${fileCount} FILE${fileCount === 1 ? "" : "S"}</span>`
+                              ? `<span class="badge badge-file">${translate("{fileCount} FILE{pluralSuffix}", { fileCount: fileCount, pluralSuffix: fileCount === 1 ? "" : "S" })}</span>`
                               : ""
                           }
                           ${
                             ch.status !== "published"
                               ? `<span class="badge badge-${escapeHtml(ch.status)}">${escapeHtml(
-                                  ch.status
+                                  enumLabel("status", ch.status)
                                 )}</span>`
                               : ""
                           }
-                          ${solved ? '<span class="badge badge-solved">CAPTURED</span>' : ""}
+                          ${solved ? `<span class="badge badge-solved">${translate("CAPTURED")}</span>` : ""}
                         </div>
                       </div>
-                      <div class="points-tag">${ch.points} PTS</div>
+                      <div class="points-tag">${translate("{points} PTS", { points: ch.points })}</div>
                     </div>
                     <p class="text-secondary small" style="margin:0;">
                       ${renderInlineCode(preview)}
                     </p>
                     <div class="card-footer-row">
-                      <span>OP: ${escapeHtml(ch.author_handle)} &middot; ${ch.solve_count ?? 0} SOLVE${
-                  ch.solve_count === 1 ? "" : "S"
-                }</span>
-                      <span class="card-cta">${solved ? "INSPECT &rarr;" : "ENGAGE &rarr;"}</span>
+                      <span>${translate("OP: {authorhandle} · {value} SOLVE{pluralSuffix}", { authorhandle: escapeHtml(ch.author_handle), value: ch.solve_count ?? 0, pluralSuffix: ch.solve_count === 1 ? "" : "S" })}</span>
+                      <span class="card-cta">${solved ? translate("INSPECT &rarr;") : translate("ENGAGE &rarr;")}</span>
                     </div>
                   </article>
                 `;
@@ -1505,7 +1505,7 @@ async function openChallengeModal(challengeId) {
   try {
     detail = await getChallengeDetailCached(challengeId);
   } catch (error) {
-    showToast(apiErrorMessage(error, "Could not load challenge"), "error");
+    showToast(apiErrorMessage(error, translate("Could not load challenge")), "error");
     return;
   }
 
@@ -1544,36 +1544,34 @@ async function openChallengeModal(challengeId) {
   if (state.view === "challenges") syncCurrentHash({ replace: true });
 
   openModal(
-    `TARGET // ${detail.title} (${detail.points} PTS)`,
+    translate("TARGET // {title} ({points} PTS)", { title: detail.title, points: detail.points }),
     `
       ${
         navIds.length > 1
           ? `<div class="modal-nav-bar">
-              <button type="button" class="btn btn-sm" id="btn-modal-prev-ch" ${prevId ? "" : "disabled"}>&larr; Prev Target</button>
-              <span class="mono small text-muted">TARGET ${navIdx + 1} / ${navIds.length} &middot; &larr;/&rarr; KEYS</span>
-              <button type="button" class="btn btn-sm" id="btn-modal-next-ch" ${nextId ? "" : "disabled"}>Next Target &rarr;</button>
+              <button type="button" class="btn btn-sm" id="btn-modal-prev-ch" ${prevId ? "" : "disabled"}>${translate("← Prev Target")}</button>
+              <span class="mono small text-muted">${translate("TARGET {value} / {value2} · ←/→ KEYS", { value: navIdx + 1, value2: navIds.length })}</span>
+              <button type="button" class="btn btn-sm" id="btn-modal-next-ch" ${nextId ? "" : "disabled"}>${translate("Next Target →")}</button>
             </div>`
           : ""
       }
 
       ${
         solved
-          ? `<div class="capture-banner">&#10003; TARGET CAPTURED${
-              activeTeam ? ` BY SQUAD [${escapeHtml(activeTeam.tag)}]` : ""
-            } &middot; +${detail.points} PTS VERIFIED</div>`
+          ? `<div class="capture-banner">${translate("✓ TARGET CAPTURED{value} · +{points} PTS VERIFIED", { value: activeTeam ? translate(" BY SQUAD [{tag}]", { tag: escapeHtml(activeTeam.tag) }) : "", points: detail.points })}</div>`
           : ""
       }
 
       <div class="card-meta">
-        <span class="badge badge-category">${escapeHtml(detail.category)}</span>
+        <span class="badge badge-category">${escapeHtml(enumLabel("category", detail.category))}</span>
         <span class="badge badge-${escapeHtml(detail.difficulty)}">${escapeHtml(
-      detail.difficulty
+      enumLabel("difficulty", detail.difficulty)
     )}</span>
-        <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(detail.status)}</span>
-        ${solved ? '<span class="badge badge-solved">CAPTURED</span>' : ""}
-        <span>AUTHOR: ${escapeHtml(detail.author_handle)}</span>
+        <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(enumLabel("status", detail.status))}</span>
+        ${solved ? `<span class="badge badge-solved">${translate("CAPTURED")}</span>` : ""}
+        <span>${translate("AUTHOR: {authorhandle}", { authorhandle: escapeHtml(detail.author_handle) })}</span>
         <span>&middot;</span>
-        <span>${detail.solve_count ?? 0} SOLVES</span>
+        <span>${translate("{value} SOLVES", { value: detail.solve_count ?? 0 })}</span>
       </div>
 
       <div class="prompt-box">${renderRichPrompt(detail.prompt)}</div>
@@ -1582,7 +1580,7 @@ async function openChallengeModal(challengeId) {
         detail.connection_info
           ? `<div class="code-box">
               <span>&gt; ${escapeHtml(detail.connection_info)}</span>
-              <button class="btn btn-sm" id="btn-copy-conn" type="button">Copy</button>
+              <button class="btn btn-sm" id="btn-copy-conn" type="button">${translate("Copy")}</button>
             </div>`
           : ""
       }
@@ -1591,16 +1589,16 @@ async function openChallengeModal(challengeId) {
         totalFiles > 0 || isAdmin()
           ? `<div class="form-grid">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
-                <div class="micro-label" style="margin:0;">MISSION ARTIFACTS &amp; FILES (${totalFiles})</div>
+                <div class="micro-label" style="margin:0;">${translate("MISSION ARTIFACTS & FILES ({totalFiles})", { totalFiles: totalFiles })}</div>
                 ${
                   isAdmin()
-                    ? `<button class="btn btn-sm" id="btn-modal-manage-files" type="button">Manage Files</button>`
+                    ? `<button class="btn btn-sm" id="btn-modal-manage-files" type="button">${translate("Manage Files")}</button>`
                     : ""
                 }
               </div>
               ${
                 totalFiles === 0
-                  ? `<div class="small text-muted mono">No files attached to this target yet.</div>`
+                  ? `<div class="small text-muted mono">${translate("No files attached to this target yet.")}</div>`
                   : `<div class="file-list">
                       ${files
                         .map((f) => {
@@ -1624,14 +1622,14 @@ async function openChallengeModal(challengeId) {
                                     canTextPreview
                                       ? `<button type="button" class="btn btn-sm" data-preview-text="${escapeHtml(
                                           f.download_url
-                                        )}" data-preview-target="file-preview-${f.id}">Preview</button>`
+                                        )}" data-preview-target="file-preview-${f.id}">${translate("Preview")}</button>`
                                       : ""
                                   }
                                   ${
                                     canImgPreview
                                       ? `<button type="button" class="btn btn-sm" data-preview-img="${escapeHtml(
                                           f.download_url
-                                        )}" data-preview-target="file-preview-${f.id}">View Image</button>`
+                                        )}" data-preview-target="file-preview-${f.id}">${translate("View Image")}</button>`
                                       : ""
                                   }
                                   ${
@@ -1643,7 +1641,7 @@ async function openChallengeModal(challengeId) {
                                   }
                                   <a class="btn btn-sm btn-primary" href="${escapeHtml(
                                     f.download_url
-                                  )}" download="${escapeHtml(f.file_name)}" target="_blank" rel="noreferrer">Download &darr;</a>
+                                  )}" download="${escapeHtml(f.file_name)}" target="_blank" rel="noreferrer">${translate("Download &darr;")}</a>
                                 </div>
                               </div>
                               ${
@@ -1653,7 +1651,7 @@ async function openChallengeModal(challengeId) {
                               }
                               ${
                                 f.sha256
-                                  ? `<div class="file-hash">sha256: ${escapeHtml(f.sha256)}</div>`
+                                  ? `<div class="file-hash">${translate("sha256: {sha256}", { sha256: escapeHtml(f.sha256) })}</div>`
                                   : ""
                               }
                               <div id="file-preview-${f.id}" class="is-hidden"></div>
@@ -1666,12 +1664,12 @@ async function openChallengeModal(challengeId) {
                           ? `<div class="file-item">
                               <div class="file-item-top">
                                 <div class="file-item-title">
-                                  <span class="badge badge-file">LINK</span>
+                                  <span class="badge badge-file">${translate("LINK")}</span>
                                   <span class="file-name">${escapeHtml(detail.attachment_url)}</span>
                                 </div>
                                 <a class="btn btn-sm btn-primary" href="${escapeHtml(
                                   detail.attachment_url
-                                )}" target="_blank" rel="noreferrer">Open &rarr;</a>
+                                )}" target="_blank" rel="noreferrer">${translate("Open →")}</a>
                               </div>
                             </div>`
                           : ""
@@ -1685,12 +1683,12 @@ async function openChallengeModal(challengeId) {
       ${
         hints.length > 0
           ? `<div class="form-grid">
-              <div class="micro-label">INTEL HINTS (${hints.length})</div>
+              <div class="micro-label">${translate("INTEL HINTS ({value})", { value: hints.length })}</div>
               ${hints
                 .map(
                   (h, idx) => `
                     <details class="hint-box">
-                      <summary>HINT 0${idx + 1} // ${escapeHtml(h.title)}</summary>
+                      <summary>${translate("HINT 0{value} // {title}", { value: idx + 1, title: escapeHtml(h.title) })}</summary>
                       <p class="small text-secondary" style="margin:0.5rem 0 0; white-space: pre-wrap;">${renderInlineCode(
                         h.body
                       )}</p>
@@ -1706,16 +1704,16 @@ async function openChallengeModal(challengeId) {
 
       <div class="checklist-strip">
         <span class="check-pill ${state.account ? "is-ok" : "is-missing"}">
-          ${state.account ? "&#10003;" : "!"} OPERATOR
+          ${translate("{value} OPERATOR", { value: state.account ? "&#10003;" : "!" })}
         </span>
         <span class="check-pill ${activeTeam ? "is-ok" : "is-missing"}">
-          ${activeTeam ? "&#10003;" : "!"} SQUAD ${activeTeam ? `[${escapeHtml(activeTeam.tag)}]` : ""}
+          ${translate("{value} SQUAD {value2}", { value: activeTeam ? "&#10003;" : "!", value2: activeTeam ? `[${escapeHtml(activeTeam.tag)}]` : "" })}
         </span>
         <span class="check-pill ${registered ? "is-ok" : "is-missing"}">
-          ${registered ? "&#10003;" : "!"} REGISTERED
+          ${translate("{value} REGISTERED", { value: registered ? "&#10003;" : "!" })}
         </span>
         <span class="check-pill ${isEventLive ? "is-ok" : "is-missing"}">
-          ${isEventLive ? "&#10003;" : "!"} OP ${escapeHtml(eventObj?.status || "unknown")}
+          ${translate("{value} OP {value2}", { value: isEventLive ? "&#10003;" : "!", value2: escapeHtml(eventObj ? enumLabel("status", eventObj.status) : translate("Unknown")) })}
         </span>
       </div>
 
@@ -1724,55 +1722,55 @@ async function openChallengeModal(challengeId) {
           ? `<form id="flag-submit-form" class="form-grid">
               <div class="form-row-2">
                 <div class="field-group">
-                  <label for="flag-input">&gt; Flag Payload</label>
+                  <label for="flag-input">${translate("> Flag Payload")}</label>
                   <input id="flag-input" type="text" required placeholder="FLAG{...}" class="mono" autocomplete="off" />
                 </div>
                 <div class="field-group">
-                  <label for="solver-handle-input">Operator Callsign</label>
+                  <label for="solver-handle-input">${translate("Operator Callsign")}</label>
                   <input id="solver-handle-input" type="text" required minlength="2" maxlength="48" value="${escapeHtml(
                     defaultHandle()
                   )}" />
                 </div>
               </div>
               <div class="card-actions">
-                <button type="submit" class="btn btn-primary">Verify &amp; Submit Flag [${escapeHtml(
+                <button type="submit" class="btn btn-primary">${translate("Verify & Submit Flag [{value}]", { value: escapeHtml(
                   activeTeam.tag
-                )}]</button>
+                ) })}</button>
               </div>
             </form>`
           : `<div class="console-box">
               <div>
                 ${
                   solved
-                    ? `<span class="console-line-ok">[+] target already captured by squad [${escapeHtml(
+                    ? `<span class="console-line-ok">${translate("[+] target already captured by squad [{value}]", { value: escapeHtml(
                         activeTeam?.tag || ""
-                      )}]</span>`
+                      ) })}</span>`
                     : !state.account
-                      ? `<span class="console-line-amber">[!] authentication required to submit flags</span>`
+                      ? `<span class="console-line-amber">${translate("[!] authentication required to submit flags")}</span>`
                       : !activeTeam
-                        ? `<span class="console-line-amber">[!] join or create a squad in NETWORK tab first</span>`
+                        ? `<span class="console-line-amber">${translate("[!] join or create a squad in NETWORK tab first")}</span>`
                         : !registered
-                          ? `<span class="console-line-amber">[!] squad [${escapeHtml(
+                          ? `<span class="console-line-amber">${translate("[!] squad [{value}] is not registered for \"{value2}\"", { value: escapeHtml(
                               activeTeam.tag
-                            )}] is not registered for "${escapeHtml(eventObj?.title || "event")}"</span>`
-                          : `<span class="console-line-amber">[!] submissions locked unless event is LIVE and challenge is PUBLISHED</span>`
+                            ), value2: escapeHtml(eventObj?.title || "event") })}</span>`
+                          : `<span class="console-line-amber">${translate("[!] submissions locked unless event is LIVE and challenge is PUBLISHED")}</span>`
                 }
               </div>
               <div class="card-actions" style="margin-top:0.65rem;">
                 ${
                   !state.account
-                    ? `<button class="btn btn-sm btn-primary" id="btn-modal-auth" type="button">Authenticate / Register</button>`
+                    ? `<button class="btn btn-sm btn-primary" id="btn-modal-auth" type="button">${translate("Authenticate / Register")}</button>`
                     : ""
                 }
                 ${
                   state.account && !activeTeam
-                    ? `<button class="btn btn-sm btn-primary" id="btn-modal-teams" type="button">Open Network / Teams</button>`
+                    ? `<button class="btn btn-sm btn-primary" id="btn-modal-teams" type="button">${translate("Open Network / Teams")}</button>`
                     : ""
                 }
                 ${
                   activeTeam && !registered && eventObj && ["upcoming", "live"].includes(eventObj.status)
                     ? `<button class="btn btn-sm btn-success" id="btn-modal-register-event" type="button">
-                        Register [${escapeHtml(activeTeam.tag)}] Now
+                        ${translate("Register [{tag}] Now", { tag: escapeHtml(activeTeam.tag) })}
                       </button>`
                     : ""
                 }
@@ -1783,15 +1781,15 @@ async function openChallengeModal(challengeId) {
       ${
         challengeSolves.length > 0
           ? `<div>
-              <div class="micro-label">VERIFIED CAPTURES (${challengeSolves.length})</div>
+              <div class="micro-label">${translate("VERIFIED CAPTURES ({value})", { value: challengeSolves.length })}</div>
               <div class="card-meta" style="margin-top:0.4rem;">
                 ${challengeSolves
                   .slice(0, 14)
                   .map((s, idx) => {
                     const team = state.teams.find((t) => t.id === s.team_id);
-                    const label = team ? `[${team.tag}] ${team.name}` : `Team #${s.team_id}`;
+                    const label = team ? `[${team.tag}] ${team.name}` : translate("Team #{id}", { id: String(s.team_id) });
                     return `<span class="badge ${idx === 0 ? "badge-danger" : "badge-muted"}">
-                      ${idx === 0 ? "FIRST BLOOD " : ""}${escapeHtml(label)} (${escapeHtml(
+                      ${idx === 0 ? translate("FIRST BLOOD ") : ""}${escapeHtml(label)} (${escapeHtml(
                       s.solver_handle
                     )})
                     </span>`;
@@ -1810,13 +1808,13 @@ async function openChallengeModal(challengeId) {
         if (nextId) openChallengeModal(nextId);
       });
       body.querySelector("#btn-copy-conn")?.addEventListener("click", () => {
-        copyText(detail.connection_info, "Command copied to clipboard.");
+        copyText(detail.connection_info, translate("Command copied to clipboard."));
       });
       body.querySelector("#btn-modal-manage-files")?.addEventListener("click", () => {
         openManageFilesModal(detail.id);
       });
       body.querySelectorAll("[data-copy-hash]").forEach((btn) => {
-        btn.addEventListener("click", () => copyText(btn.dataset.copyHash, "SHA-256 copied."));
+        btn.addEventListener("click", () => copyText(btn.dataset.copyHash, translate("SHA-256 copied.")));
       });
       body.querySelectorAll("[data-preview-text]").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -1824,7 +1822,7 @@ async function openChallengeModal(challengeId) {
           if (!target) return;
           if (!target.classList.contains("is-hidden")) {
             target.classList.add("is-hidden");
-            btn.textContent = "Preview";
+            btn.textContent = translate("Preview");
             return;
           }
           try {
@@ -1833,9 +1831,9 @@ async function openChallengeModal(challengeId) {
             const text = await res.text();
             target.innerHTML = `<pre class="file-preview-box">${escapeHtml(text.slice(0, 32_768))}</pre>`;
             target.classList.remove("is-hidden");
-            btn.textContent = "Hide";
+            btn.textContent = translate("Hide");
           } catch (error) {
-            showToast(apiErrorMessage(error, "Could not preview file"), "error");
+            showToast(apiErrorMessage(error, translate("Could not preview file")), "error");
           }
         });
       });
@@ -1845,14 +1843,14 @@ async function openChallengeModal(challengeId) {
           if (!target) return;
           if (!target.classList.contains("is-hidden")) {
             target.classList.add("is-hidden");
-            btn.textContent = "View Image";
+            btn.textContent = translate("View Image");
             return;
           }
           target.innerHTML = `<img class="file-preview-img" src="${escapeHtml(
             btn.dataset.previewImg
-          )}" alt="Challenge artifact preview" />`;
+          )}" alt="${escapeHtml(translate("Challenge artifact preview"))}" />`;
           target.classList.remove("is-hidden");
-          btn.textContent = "Hide";
+          btn.textContent = translate("Hide");
         });
       });
       body.querySelector("#btn-modal-auth")?.addEventListener("click", () => openAuthModal("register"));
@@ -1871,7 +1869,7 @@ async function openChallengeModal(challengeId) {
         const solverHandle = body.querySelector("#solver-handle-input").value.trim();
         state.playerHandle = solverHandle;
         localStorage.setItem(STORAGE_HANDLE_KEY, solverHandle);
-        await withButtonBusy(submitBtn, "Verifying...", async () => {
+        await withButtonBusy(submitBtn, translate("Verifying…"), async () => {
           try {
             await createSolve(client, {
               body: {
@@ -1885,20 +1883,20 @@ async function openChallengeModal(challengeId) {
               },
             });
             bgEngine?.pulse(1.0);
-            showToast(`[+] Flag accepted! +${detail.points} PTS awarded to [${activeTeam.tag}]`, "success");
+            showToast(translate("[+] Flag accepted! +{points} PTS awarded to [{tag}]", { points: detail.points, tag: activeTeam.tag }), "success");
             await refreshAllData();
             await openChallengeModal(detail.id);
           } catch (error) {
             if (error instanceof ApiError && error.status === 403) {
-              showToast("[!] Flag rejected by server policy verification.", "error");
+              showToast(translate("[!] Flag rejected by server policy verification."), "error");
             } else if (
               error instanceof ApiError &&
               (error.status === 409 ||
                 String(error.message || "").toLowerCase().includes("unique constraint"))
             ) {
-              showToast("Squad has already captured this target.", "info");
+              showToast(translate("Squad has already captured this target."), "info");
             } else {
-              showToast(apiErrorMessage(error, "Flag submission failed"), "error");
+              showToast(apiErrorMessage(error, translate("Flag submission failed")), "error");
             }
           }
         });
@@ -1957,8 +1955,8 @@ function renderScoreboardView() {
     if (!row) {
       const team = state.teams.find((t) => t.id === solve.team_id) || {
         id: solve.team_id,
-        name: `Team #${solve.team_id}`,
-        tag: "TEAM",
+        name: translate("Team #{id}", { id: String(solve.team_id) }),
+        tag: translate("TEAM"),
         affiliation: "",
         member_count: 0,
       };
@@ -1986,18 +1984,18 @@ function renderScoreboardView() {
 
   const top3 = standings.slice(0, 3);
   const topScore = standings[0]?.points ?? 0;
-  const completionRatio = maxScopePoints ? (topScore / maxScopePoints).toFixed(2) : "0.00";
+  const completionRatio = maxScopePoints ? Math.min(1, topScore / maxScopePoints) : 0;
   const recentSolves = [...filteredSolves].reverse().slice(0, 20);
 
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">SCOREBOARD ANALYSIS</h1>
-        <div class="view-subtitle">RANKINGS &middot; POINT DISTRIBUTION &middot; FIRST BLOOD STREAM</div>
+        <h1 class="view-title">${translate("SCOREBOARD ANALYSIS")}</h1>
+        <div class="view-subtitle">${translate("RANKINGS · POINT DISTRIBUTION · FIRST BLOOD STREAM")}</div>
       </div>
       <div class="filters-bar" style="margin:0;">
-        <select id="scoreboard-event-select" aria-label="Scoreboard event filter">
-          <option value="all" ${filterEventId === null ? "selected" : ""}>ALL OPERATIONS (GLOBAL)</option>
+        <select id="scoreboard-event-select" aria-label="${escapeHtml(translate("Scoreboard event filter"))}">
+          <option value="all" ${filterEventId === null ? "selected" : ""}>${translate("ALL OPERATIONS (GLOBAL)")}</option>
           ${state.events
             .map(
               (ev) =>
@@ -2008,14 +2006,14 @@ function renderScoreboardView() {
             .join("")}
         </select>
         <button class="btn btn-sm" id="btn-export-ctftime" ${standings.length === 0 ? "disabled" : ""}>CTFtime JSON</button>
-        <button class="btn btn-sm" id="btn-export-csv" ${standings.length === 0 ? "disabled" : ""}>Export CSV</button>
-        <button class="btn btn-sm" id="btn-refresh-scoreboard">Refresh</button>
+        <button class="btn btn-sm" id="btn-export-csv" ${standings.length === 0 ? "disabled" : ""}>${translate("Export CSV")}</button>
+        <button class="btn btn-sm" id="btn-refresh-scoreboard">${translate("Refresh")}</button>
       </div>
     </div>
 
     <div class="split-with-rail">
       <div class="viz-panel hud-panel">
-        <div class="micro-label" style="margin-bottom:0.5rem;">SQUAD SCORE PROGRESSION OVER TIME (TOP 5)</div>
+        <div class="micro-label" style="margin-bottom:0.5rem;">${translate("SQUAD SCORE PROGRESSION OVER TIME (TOP 5)")}</div>
         ${renderScoreProgressionChart({
           solves: filteredSolves,
           teams: state.teams,
@@ -2025,22 +2023,22 @@ function renderScoreboardView() {
 
       <aside class="rail-panel">
         <div class="rail-metric">
-          <div class="micro-label">LEADER COMPLETION RATIO</div>
-          <div class="rail-metric-val">${completionRatio}</div>
+          <div class="micro-label">${translate("LEADER COMPLETION RATIO")}</div>
+          <div class="rail-metric-val">${formatNumber(completionRatio, { style: "percent", maximumFractionDigits: 1 })}</div>
           <div class="progress-track" style="margin-top:0.45rem;">
-            <div class="progress-fill" style="width:${Math.min(100, Math.round(Number(completionRatio) * 100))}%"></div>
+            <div class="progress-fill" style="width:${Math.min(100, Math.round(completionRatio * 100))}%"></div>
           </div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">ARENA POINT POOL</div>
-          <div class="rail-metric-val">${maxScopePoints} PTS</div>
+          <div class="micro-label">${translate("ARENA POINT POOL")}</div>
+          <div class="rail-metric-val">${translate("{maxScopePoints} PTS", { maxScopePoints: maxScopePoints })}</div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">VERIFIED CAPTURES</div>
+          <div class="micro-label">${translate("VERIFIED CAPTURES")}</div>
           <div class="rail-metric-val">${filteredSolves.length}</div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">RANKED SQUADS</div>
+          <div class="micro-label">${translate("RANKED SQUADS")}</div>
           <div class="rail-metric-val">${standings.length}</div>
         </div>
       </aside>
@@ -2048,7 +2046,7 @@ function renderScoreboardView() {
 
     <div class="grid-2" style="margin-bottom:1.5rem;">
       <div class="viz-panel hud-panel">
-        <div class="micro-label" style="margin-bottom:0.55rem;">DOMAIN POINT POOL VS. CAPTURED POINTS</div>
+        <div class="micro-label" style="margin-bottom:0.55rem;">${translate("DOMAIN POINT POOL VS. CAPTURED POINTS")}</div>
         ${renderDomainPerformanceChart({
           challenges: scopeChallenges,
           solves: filteredSolves,
@@ -2057,7 +2055,7 @@ function renderScoreboardView() {
       </div>
 
       <div class="viz-panel hud-panel">
-        <div class="micro-label" style="margin-bottom:0.55rem;">TARGET SOLVE DISTRIBUTION (${scopeChallenges.length} PUBLISHED)</div>
+        <div class="micro-label" style="margin-bottom:0.55rem;">${translate("TARGET SOLVE DISTRIBUTION ({value} PUBLISHED)", { value: scopeChallenges.length })}</div>
         ${renderChallengeSolveRateChart({
           challenges: scopeChallenges,
           solves: filteredSolves,
@@ -2077,15 +2075,15 @@ function renderScoreboardView() {
                 return `
                   <div class="podium-card rank-${rank}">
                     <div class="card-top">
-                      <span class="badge ${rank === 1 ? "badge-upcoming" : "badge-muted"}">RANK #0${rank}</span>
-                      <span class="points-tag">${entry.points} PTS</span>
+                      <span class="badge ${rank === 1 ? "badge-upcoming" : "badge-muted"}">${translate("RANK #0{rank}", { rank: rank })}</span>
+                      <span class="points-tag">${translate("{points} PTS", { points: entry.points })}</span>
                     </div>
                     <h3 class="card-title">[${escapeHtml(entry.team.tag)}] ${escapeHtml(entry.team.name)}</h3>
-                    <div class="small text-muted">${escapeHtml(entry.team.affiliation || "Independent")}</div>
+                    <div class="small text-muted">${escapeHtml(entry.team.affiliation || translate("Independent"))}</div>
                     <div class="card-meta">
-                      <span>${entry.solves} SOLVES</span>
+                      <span>${translate("{solves} SOLVES", { solves: entry.solves })}</span>
                       <span>&middot;</span>
-                      <span>${entry.firstBloods} FIRST BLOODS</span>
+                      <span>${translate("{firstBloods} FIRST BLOODS", { firstBloods: entry.firstBloods })}</span>
                     </div>
                     <div class="progress-track" style="margin-top:0.35rem;">
                       <div class="progress-fill" style="width:${pct}%"></div>
@@ -2099,26 +2097,26 @@ function renderScoreboardView() {
     }
 
     <div class="section-header">
-      <h2>SQUAD LEADERBOARD</h2>
+      <h2>${translate("SQUAD LEADERBOARD")}</h2>
     </div>
     ${
       standings.length === 0
         ? `<div class="empty-state" style="margin-bottom:1.5rem;">
-            <p class="mono">NO SQUADS RANKED FOR THIS SCOPE</p>
-            <p class="small">Create a squad in the NETWORK tab and register for an operation.</p>
+            <p class="mono">${translate("NO SQUADS RANKED FOR THIS SCOPE")}</p>
+            <p class="small">${translate("Create a squad in the NETWORK tab and register for an operation.")}</p>
           </div>`
         : `<div class="table-wrap" style="margin-bottom: 1.75rem;">
             <table>
               <thead>
                 <tr>
-                  <th>Rank</th>
-                  <th>Squad</th>
-                  <th>Affiliation</th>
-                  <th>Members</th>
-                  <th>Solves</th>
-                  <th>First Bloods</th>
-                  <th>Points</th>
-                  <th>Last Capture</th>
+                  <th>${translate("Rank")}</th>
+                  <th>${translate("Squad")}</th>
+                  <th>${translate("Affiliation")}</th>
+                  <th>${translate("Members")}</th>
+                  <th>${translate("Solves")}</th>
+                  <th>${translate("First Bloods")}</th>
+                  <th>${translate("Points")}</th>
+                  <th>${translate("Last Capture")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2127,7 +2125,7 @@ function renderScoreboardView() {
                     const rank = idx + 1;
                     const rankStr = String(rank).padStart(2, "0");
                     return `
-                      <tr class="is-clickable" data-open-dossier="${entry.team.id}" title="Click to inspect squad dossier">
+                      <tr class="is-clickable" data-open-dossier="${entry.team.id}" title="${escapeHtml(translate("Click to inspect squad dossier"))}">
                         <td class="rank-cell"><span class="badge ${
                           rank <= 3 ? "badge-upcoming" : "badge-muted"
                         }">#${rankStr}</span></td>
@@ -2136,7 +2134,7 @@ function renderScoreboardView() {
                         <td class="mono">${entry.team.member_count ?? 0}</td>
                         <td class="mono">${entry.solves}</td>
                         <td class="mono">${entry.firstBloods}</td>
-                        <td class="points-tag">${entry.points}</td>
+                        <td class="points-tag">${formatNumber(entry.points)}</td>
                         <td class="mono small text-muted">${formatDate(entry.lastSolveAt)}</td>
                       </tr>
                     `;
@@ -2148,21 +2146,21 @@ function renderScoreboardView() {
     }
 
     <div class="section-header">
-      <h2>CAPTURE TELEMETRY STREAM</h2>
+      <h2>${translate("CAPTURE TELEMETRY STREAM")}</h2>
     </div>
     ${
       recentSolves.length === 0
-        ? `<div class="empty-state">No flag captures logged yet.</div>`
+        ? `<div class="empty-state">${translate("No flag captures logged yet.")}</div>`
         : `<div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Severity</th>
-                  <th>Target</th>
-                  <th>Squad</th>
-                  <th>Operator</th>
-                  <th>Points</th>
-                  <th>Time</th>
+                  <th>${translate("Solve type")}</th>
+                  <th>${translate("Target")}</th>
+                  <th>${translate("Squad")}</th>
+                  <th>${translate("Operator")}</th>
+                  <th>${translate("Points")}</th>
+                  <th>${translate("Time")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2174,14 +2172,14 @@ function renderScoreboardView() {
                     return `
                       <tr>
                         <td><span class="badge ${isFirstBlood ? "badge-danger" : "badge-live"}">${
-                      isFirstBlood ? "FIRST BLOOD" : "VERIFIED"
+                      isFirstBlood ? translate("FIRST BLOOD") : translate("VERIFIED")
                     }</span></td>
-                        <td>${escapeHtml(ch?.title || `Challenge #${solve.challenge_id}`)}</td>
+                        <td>${escapeHtml(ch?.title || translate("Challenge #{id}", { id: String(solve.challenge_id) }))}</td>
                         <td><strong>${
                           team ? `[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}` : `#${solve.team_id}`
                         }</strong></td>
                         <td class="mono">${escapeHtml(solve.solver_handle)}</td>
-                        <td class="points-tag">+${solve.awarded_points}</td>
+                        <td class="points-tag">+${formatNumber(solve.awarded_points)}</td>
                         <td class="mono small text-muted">${formatDate(solve.created_at)}</td>
                       </tr>
                     `;
@@ -2205,11 +2203,11 @@ function renderScoreboardView() {
   });
   container.querySelector("#btn-export-ctftime")?.addEventListener("click", () => {
     exportCtftimeJson(standings, scopeLabel);
-    showToast("CTFtime standings JSON exported.", "success");
+    showToast(translate("CTFtime standings JSON exported."), "success");
   });
   container.querySelector("#btn-export-csv")?.addEventListener("click", () => {
     exportScoreboardCsv(standings, scopeLabel);
-    showToast("Scoreboard CSV exported.", "success");
+    showToast(translate("Scoreboard CSV exported."), "success");
   });
   container.querySelector("#btn-refresh-scoreboard")?.addEventListener("click", () => refreshAllData());
   container.querySelectorAll("[data-open-dossier]").forEach((row) => {
@@ -2230,15 +2228,15 @@ function renderTeamsView() {
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">SQUAD NETWORK TOPOLOGY</h1>
-        <div class="view-subtitle">REAL-TIME ROSTER &middot; PRIVATE INVITE CHANNELS &middot; EVENT LINKS</div>
+        <h1 class="view-title">${translate("SQUAD NETWORK TOPOLOGY")}</h1>
+        <div class="view-subtitle">${translate("REAL-TIME ROSTER · PRIVATE INVITE CHANNELS · EVENT LINKS")}</div>
       </div>
-      <button class="btn btn-sm" id="btn-refresh-teams">Refresh</button>
+      <button class="btn btn-sm" id="btn-refresh-teams">${translate("Refresh")}</button>
     </div>
 
     <div class="split-with-rail">
       <div class="viz-panel hud-panel">
-        <div class="micro-label" style="margin-bottom:0.55rem;">LIVE OPERATION-TO-SQUAD REGISTRATION TOPOLOGY</div>
+        <div class="micro-label" style="margin-bottom:0.55rem;">${translate("LIVE OPERATION-TO-SQUAD REGISTRATION TOPOLOGY")}</div>
         ${renderLiveNetworkGraph({
           teams: state.teams,
           events: state.events,
@@ -2249,19 +2247,19 @@ function renderTeamsView() {
 
       <aside class="rail-panel">
         <div class="rail-metric">
-          <div class="micro-label">ACTIVE SQUADS</div>
+          <div class="micro-label">${translate("ACTIVE SQUADS")}</div>
           <div class="rail-metric-val">${state.teams.length}</div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">ROSTER OPERATORS</div>
+          <div class="micro-label">${translate("ROSTER OPERATORS")}</div>
           <div class="rail-metric-val">${state.teamMembers.length}</div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">EVENT LINKS</div>
+          <div class="micro-label">${translate("EVENT LINKS")}</div>
           <div class="rail-metric-val">${state.registrations.length}</div>
         </div>
         <div class="rail-metric">
-          <div class="micro-label">TOTAL CAPTURES</div>
+          <div class="micro-label">${translate("TOTAL CAPTURES")}</div>
           <div class="rail-metric-val">${state.solves.length}</div>
         </div>
       </aside>
@@ -2270,7 +2268,7 @@ function renderTeamsView() {
     ${
       state.teams.length > 0
         ? `<div class="viz-panel hud-panel" style="margin-bottom:1.5rem;">
-            <div class="micro-label" style="margin-bottom:0.65rem;">SQUAD PERFORMANCE &amp; ROSTER TELEMETRY</div>
+            <div class="micro-label" style="margin-bottom:0.65rem;">${translate("SQUAD PERFORMANCE & ROSTER TELEMETRY")}</div>
             ${renderSquadMetricsChart({
               teams: state.teams,
               solves: state.solves,
@@ -2283,54 +2281,53 @@ function renderTeamsView() {
     ${
       !state.account
         ? `<div class="empty-state" style="margin-bottom:1.5rem;">
-            <p class="mono">OPERATOR AUTHENTICATION REQUIRED TO DEPLOY OR JOIN A SQUAD</p>
-            <button class="btn btn-primary" id="teams-open-register">Register / Sign In</button>
+            <p class="mono">${translate("OPERATOR AUTHENTICATION REQUIRED TO DEPLOY OR JOIN A SQUAD")}</p>
+            <button class="btn btn-primary" id="teams-open-register">${translate("Register / Sign In")}</button>
           </div>`
         : `<div class="grid-2" style="margin-bottom: 1.5rem;">
             <div class="hud-panel">
-              <div class="micro-label" style="margin-bottom:0.65rem;">DEPLOY NEW SQUAD</div>
+              <div class="micro-label" style="margin-bottom:0.65rem;">${translate("DEPLOY NEW SQUAD")}</div>
               <form id="create-team-form" class="form-grid">
                 <div class="form-row-2">
                   <div class="field-group">
-                    <label for="team-name">Squad Name</label>
-                    <input id="team-name" required minlength="2" maxlength="64" placeholder="Null Pointer Wizards" />
+                    <label for="team-name">${translate("Squad Name")}</label>
+                    <input id="team-name" required minlength="2" maxlength="64" placeholder="${escapeHtml(translate("Null Pointer Wizards"))}" />
                   </div>
                   <div class="field-group">
-                    <label for="team-tag">Tag (2–12 chars)</label>
-                    <input id="team-tag" required minlength="2" maxlength="12" placeholder="0xNPW" />
+                    <label for="team-tag">${translate("Tag (2–12 chars)")}</label>
+                    <input id="team-tag" required minlength="2" maxlength="12" placeholder="${escapeHtml(translate("0xNPW"))}" />
                   </div>
                 </div>
                 <div class="form-row-2">
                   <div class="field-group">
-                    <label for="team-handle">Captain Callsign</label>
+                    <label for="team-handle">${translate("Captain Callsign")}</label>
                     <input id="team-handle" required minlength="2" maxlength="48" value="${escapeHtml(
                       defaultHandle()
                     )}" />
                   </div>
                   <div class="field-group">
-                    <label for="team-affiliation">Affiliation</label>
-                    <input id="team-affiliation" maxlength="120" placeholder="University / Lab" />
+                    <label for="team-affiliation">${translate("Affiliation")}</label>
+                    <input id="team-affiliation" maxlength="120" placeholder="${escapeHtml(translate("University / Lab"))}" />
                   </div>
                 </div>
                 <div class="field-group">
-                  <label for="team-bio">Bio</label>
-                  <input id="team-bio" maxlength="500" placeholder="Pwn, crypto, and midnight telemetry" />
+                  <label for="team-bio">${translate("Bio")}</label>
+                  <input id="team-bio" maxlength="500" placeholder="${escapeHtml(translate("Pwn, crypto, and midnight telemetry"))}" />
                 </div>
-                <button type="submit" class="btn btn-primary">Deploy Squad &amp; Issue Invite Key</button>
+                <button type="submit" class="btn btn-primary">${translate("Deploy Squad & Issue Invite Key")}</button>
               </form>
             </div>
 
             <div class="hud-panel">
-              <div class="micro-label" style="margin-bottom:0.4rem;">JOIN VIA PRIVATE INVITE KEY</div>
+              <div class="micro-label" style="margin-bottom:0.4rem;">${translate("JOIN VIA PRIVATE INVITE KEY")}</div>
               <p class="small text-muted" style="margin:0 0 0.75rem;">
-                Keys are verified server-side against <code class="inline-code">TeamInvite</code> and
-                redacted from all public responses.
+                ${translate("A private invitation code is required.")}
               </p>
               <form id="join-team-form" class="form-grid">
                 <div class="field-group">
-                  <label for="join-team-id">Target Squad</label>
+                  <label for="join-team-id">${translate("Target Squad")}</label>
                   <select id="join-team-id" required>
-                    <option value="">Select squad...</option>
+                    <option value="">${translate("Select squad...")}</option>
                     ${state.teams
                       .map(
                         (t) =>
@@ -2341,17 +2338,17 @@ function renderTeamsView() {
                 </div>
                 <div class="form-row-2">
                   <div class="field-group">
-                    <label for="join-code">Private Invite Key</label>
+                    <label for="join-code">${translate("Private Invite Key")}</label>
                     <input id="join-code" required minlength="6" maxlength="64" class="mono" placeholder="FF-XXXX-XXXX-XXXX" />
                   </div>
                   <div class="field-group">
-                    <label for="join-handle">Operator Callsign</label>
+                    <label for="join-handle">${translate("Operator Callsign")}</label>
                     <input id="join-handle" required minlength="2" maxlength="48" value="${escapeHtml(
                       defaultHandle()
                     )}" />
                   </div>
                 </div>
-                <button type="submit" class="btn btn-success">Verify &amp; Join Squad</button>
+                <button type="submit" class="btn btn-success">${translate("Verify & Join Squad")}</button>
               </form>
             </div>
           </div>`
@@ -2361,7 +2358,7 @@ function renderTeamsView() {
       myTeams.length > 0
         ? `
       <div class="section-header">
-        <h2>ASSIGNED SQUADS (${myTeams.length})</h2>
+        <h2>${translate("ASSIGNED SQUADS ({value})", { value: myTeams.length })}</h2>
       </div>
       <div class="grid-cards" style="margin-bottom: 1.5rem;">
         ${myTeams
@@ -2377,45 +2374,45 @@ function renderTeamsView() {
                   <div>
                     <h3 class="card-title">[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}</h3>
                     <div class="card-meta" style="margin-top:0.25rem;">
-                      ${isCaptain ? '<span class="badge badge-captain">CAPTAIN</span>' : '<span class="badge badge-info">MEMBER</span>'}
-                      <span>${team.member_count ?? members.length} OPS</span>
+                      ${isCaptain ? `<span class="badge badge-captain">${translate("CAPTAIN")}</span>` : `<span class="badge badge-info">${translate("MEMBER")}</span>`}
+                      <span>${translate("{value} OPS", { value: team.member_count ?? members.length })}</span>
                       <span>&middot;</span>
-                      <span>${team.total_solves ?? 0} SOLVES</span>
+                      <span>${translate("{value} SOLVES", { value: team.total_solves ?? 0 })}</span>
                     </div>
                   </div>
                   ${
                     team.id === state.activeTeamId
-                      ? '<span class="badge badge-solved">ACTIVE</span>'
-                      : `<button class="btn btn-sm" data-set-active-team="${team.id}">Activate</button>`
+                      ? `<span class="badge badge-solved">${translate("ACTIVE")}</span>`
+                      : `<button class="btn btn-sm" data-set-active-team="${team.id}">${translate("Activate")}</button>`
                   }
                 </div>
 
                 ${
                   invite
                     ? `<div class="code-box">
-                        <span>KEY: <strong>${escapeHtml(invite.code)}</strong></span>
+                        <span>${translate("KEY:")} <strong>${escapeHtml(invite.code)}</strong></span>
                         <div style="display:flex; gap:0.35rem;">
-                          <button class="btn btn-sm" data-copy-invite="${escapeHtml(invite.code)}">Copy</button>
+                          <button class="btn btn-sm" data-copy-invite="${escapeHtml(invite.code)}">${translate("Copy")}</button>
                           ${
                             isCaptain
-                              ? `<button class="btn btn-sm" data-rotate-invite="${invite.id}" data-team-id="${team.id}">Rotate</button>`
+                              ? `<button class="btn btn-sm" data-rotate-invite="${invite.id}" data-team-id="${team.id}">${translate("Rotate")}</button>`
                               : ""
                           }
                         </div>
                       </div>`
                     : isCaptain
-                      ? `<button class="btn btn-sm" data-create-invite="${team.id}">Issue Invite Key</button>`
+                      ? `<button class="btn btn-sm" data-create-invite="${team.id}">${translate("Issue Invite Key")}</button>`
                       : ""
                 }
 
                 <div>
-                  <div class="micro-label">ROSTER</div>
+                  <div class="micro-label">${translate("ROSTER")}</div>
                   <div class="card-meta">
                     ${members
                       .map(
                         (m) => `
                           <span class="badge ${m.role === "captain" ? "badge-captain" : "badge-muted"}">
-                            ${escapeHtml(m.handle)} (${escapeHtml(m.role)})
+                            ${escapeHtml(m.handle)} (${escapeHtml(enumLabel("role", m.role))})
                           </span>
                         `
                       )
@@ -2424,16 +2421,16 @@ function renderTeamsView() {
                 </div>
 
                 <div>
-                  <div class="micro-label">LINKED OPERATIONS</div>
+                  <div class="micro-label">${translate("LINKED OPERATIONS")}</div>
                   <div class="card-meta">
                     ${
                       teamRegs.length === 0
-                        ? '<span class="small text-muted">No operations registered</span>'
+                        ? `<span class="small text-muted">${translate("No operations registered")}</span>`
                         : teamRegs
                             .map((r) => {
                               const ev = state.events.find((e) => e.id === r.event_id);
                               return `<span class="badge badge-info">${escapeHtml(
-                                ev?.title || `Event #${r.event_id}`
+                                ev?.title || translate("Event #{id}", { id: String(r.event_id) })
                               )}</span>`;
                             })
                             .join("")
@@ -2444,12 +2441,12 @@ function renderTeamsView() {
                 <div class="card-actions">
                   ${
                     myMembership && !isCaptain
-                      ? `<button class="btn btn-sm btn-danger" data-leave-member="${myMembership.id}">Leave</button>`
+                      ? `<button class="btn btn-sm btn-danger" data-leave-member="${myMembership.id}">${translate("Leave")}</button>`
                       : ""
                   }
                   ${
                     isCaptain
-                      ? `<button class="btn btn-sm btn-danger" data-delete-team="${team.id}">Disband</button>`
+                      ? `<button class="btn btn-sm btn-danger" data-delete-team="${team.id}">${translate("Disband")}</button>`
                       : ""
                   }
                 </div>
@@ -2463,20 +2460,20 @@ function renderTeamsView() {
     }
 
     <div class="section-header">
-      <h2>REGISTERED SQUADS (${state.teams.length})</h2>
+      <h2>${translate("ALL TEAMS ({count})", { count: state.teams.length })}</h2>
     </div>
     ${
       state.teams.length === 0
-        ? `<div class="empty-state">No squads deployed yet.</div>`
+        ? `<div class="empty-state">${translate("No squads deployed yet.")}</div>`
         : `<div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Squad</th>
-                  <th>Affiliation</th>
-                  <th>Operators</th>
-                  <th>Captures</th>
-                  <th>Brief</th>
+                  <th>${translate("Squad")}</th>
+                  <th>${translate("Affiliation")}</th>
+                  <th>${translate("Operators")}</th>
+                  <th>${translate("Captures")}</th>
+                  <th>${translate("Brief")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2545,11 +2542,11 @@ function renderTeamsView() {
         });
         state.activeTeamId = created.id;
         localStorage.setItem(STORAGE_TEAM_KEY, String(created.id));
-        showToast(`Squad [${tag}] deployed! Invite key: ${inviteCode}`, "success");
+        showToast(translate("Squad [{tag}] deployed! Invite key: {inviteCode}", { tag: tag, inviteCode: inviteCode }), "success");
       }
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not create squad"), "error");
+      showToast(apiErrorMessage(error, translate("Could not create squad")), "error");
     }
   });
 
@@ -2574,13 +2571,13 @@ function renderTeamsView() {
       });
       state.activeTeamId = teamId;
       localStorage.setItem(STORAGE_TEAM_KEY, String(teamId));
-      showToast("Squad invite verified. Roster updated.", "success");
+      showToast(translate("Squad invite verified. Roster updated."), "success");
       await refreshAllData();
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
-        showToast("[!] Invalid invite key.", "error");
+        showToast(translate("[!] Invalid invite key."), "error");
       } else {
-        showToast(apiErrorMessage(error, "Could not join squad"), "error");
+        showToast(apiErrorMessage(error, translate("Could not join squad")), "error");
       }
     }
   });
@@ -2591,12 +2588,12 @@ function renderTeamsView() {
       localStorage.setItem(STORAGE_TEAM_KEY, String(state.activeTeamId));
       renderChrome();
       renderTeamsView();
-      showToast("Active squad switched.", "info");
+      showToast(translate("Active squad switched."), "info");
     });
   });
 
   container.querySelectorAll("[data-copy-invite]").forEach((btn) => {
-    btn.addEventListener("click", () => copyText(btn.dataset.copyInvite, "Invite key copied."));
+    btn.addEventListener("click", () => copyText(btn.dataset.copyInvite, translate("Invite key copied.")));
   });
 
   container.querySelectorAll("[data-rotate-invite]").forEach((btn) => {
@@ -2609,10 +2606,10 @@ function renderTeamsView() {
           path: { id: inviteId },
           body: { team_id: teamId, captain_user_id: currentUserId(), code: nextCode },
         });
-        showToast(`Invite key rotated: ${nextCode}`, "success");
+        showToast(translate("Invite key rotated: {nextCode}", { nextCode: nextCode }), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not rotate invite key"), "error");
+        showToast(apiErrorMessage(error, translate("Could not rotate invite key")), "error");
       }
     });
   });
@@ -2625,10 +2622,10 @@ function renderTeamsView() {
         await createTeamInvite(client, {
           body: { team_id: teamId, captain_user_id: currentUserId(), code: nextCode },
         });
-        showToast(`Invite key issued: ${nextCode}`, "success");
+        showToast(translate("Invite key issued: {nextCode}", { nextCode: nextCode }), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not issue invite key"), "error");
+        showToast(apiErrorMessage(error, translate("Could not issue invite key")), "error");
       }
     });
   });
@@ -2637,10 +2634,10 @@ function renderTeamsView() {
     btn.addEventListener("click", async () => {
       try {
         await deleteTeamMember(client, { path: { id: Number(btn.dataset.leaveMember) } });
-        showToast("Left squad.", "info");
+        showToast(translate("Left squad."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not leave squad"), "error");
+        showToast(apiErrorMessage(error, translate("Could not leave squad")), "error");
       }
     });
   });
@@ -2649,9 +2646,9 @@ function renderTeamsView() {
     btn.addEventListener("click", async () => {
       const teamId = Number(btn.dataset.deleteTeam);
       const ok = await confirmAction({
-        title: "DISBAND SQUAD",
-        message: "Disband this squad and permanently remove its event registrations and solves?",
-        confirmLabel: "Disband Squad",
+        title: translate("DISBAND SQUAD"),
+        message: translate("Disband this squad and permanently remove its event registrations and solves?"),
+        confirmLabel: translate("Disband Squad"),
       });
       if (!ok) return;
       try {
@@ -2660,10 +2657,10 @@ function renderTeamsView() {
           state.activeTeamId = null;
           localStorage.removeItem(STORAGE_TEAM_KEY);
         }
-        showToast("Squad disbanded.", "info");
+        showToast(translate("Squad disbanded."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not disband squad"), "error");
+        showToast(apiErrorMessage(error, translate("Could not disband squad")), "error");
       }
     });
   });
@@ -2676,8 +2673,8 @@ function renderAccountView() {
   if (!state.account) {
     container.innerHTML = `
       <div class="empty-state">
-        <p class="mono">OPERATOR AUTHENTICATION REQUIRED</p>
-        <button class="btn btn-primary" id="account-open-login">Sign In / Register</button>
+        <p class="mono">${translate("OPERATOR AUTHENTICATION REQUIRED")}</p>
+        <button class="btn btn-primary" id="account-open-login">${translate("Sign In / Register")}</button>
       </div>
     `;
     container.querySelector("#account-open-login")?.addEventListener("click", () => openAuthModal("login"));
@@ -2700,124 +2697,122 @@ function renderAccountView() {
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">OPERATOR ACCOUNT // SECURITY &amp; PROFILE</h1>
-        <div class="view-subtitle">IDENTITY &middot; CREDENTIAL ROTATION &middot; PERSONAL CAPTURE LEDGER</div>
+        <h1 class="view-title">${translate("OPERATOR ACCOUNT // SECURITY & PROFILE")}</h1>
+        <div class="view-subtitle">${translate("IDENTITY · CREDENTIAL ROTATION · PERSONAL CAPTURE LEDGER")}</div>
       </div>
       <div class="card-actions" style="margin:0; padding:0;">
-        <button class="btn btn-sm" id="btn-account-refresh">Sync Profile</button>
-        <button class="btn btn-sm btn-danger" id="btn-account-signout">Sign Out</button>
+        <button class="btn btn-sm" id="btn-account-refresh">${translate("Sync Profile")}</button>
+        <button class="btn btn-sm btn-danger" id="btn-account-signout">${translate("Sign Out")}</button>
       </div>
     </div>
 
     <div class="kpi-grid-4">
       <div class="kpi-card">
-        <span class="kpi-label">OPERATOR ID / ROLE</span>
+        <span class="kpi-label">${translate("OPERATOR ID / ROLE")}</span>
         <span class="kpi-value">#${acc.id}</span>
-        <span class="kpi-delta">${escapeHtml((acc.role || "user").toUpperCase())}</span>
+        <span class="kpi-delta">${escapeHtml(enumLabel("role", acc.role || "user"))}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">VERIFICATION STATUS</span>
-        <span class="kpi-value">${acc.email_verified ? "VERIFIED" : "PENDING"}</span>
-        <span class="kpi-delta">${acc.email_verified ? "EMAIL CONFIRMED" : "ACTION RECOMMENDED"}</span>
+        <span class="kpi-label">${translate("VERIFICATION STATUS")}</span>
+        <span class="kpi-value">${acc.email_verified ? translate("VERIFIED") : translate("PENDING")}</span>
+        <span class="kpi-delta">${acc.email_verified ? translate("EMAIL CONFIRMED") : translate("ACTION RECOMMENDED")}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">ASSIGNED SQUADS</span>
+        <span class="kpi-label">${translate("ASSIGNED SQUADS")}</span>
         <span class="kpi-value">${myTeams.length}</span>
-        <span class="kpi-delta">${activeTeam ? `ACTIVE [${escapeHtml(activeTeam.tag)}]` : "NO SQUAD ACTIVE"}</span>
+        <span class="kpi-delta">${activeTeam ? translate("ACTIVE [{tag}]", { tag: escapeHtml(activeTeam.tag) }) : translate("NO SQUAD ACTIVE")}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">PERSONAL CAPTURES</span>
+        <span class="kpi-label">${translate("PERSONAL CAPTURES")}</span>
         <span class="kpi-value">${mySolves.length}</span>
-        <span class="kpi-delta">${myPoints} PTS &middot; ${myFirstBloods} FIRST BLOOD${myFirstBloods === 1 ? "" : "S"}</span>
+        <span class="kpi-delta">${translate("{myPoints} PTS · {myFirstBloods} FIRST BLOOD{pluralSuffix}", { myPoints: myPoints, myFirstBloods: myFirstBloods, pluralSuffix: myFirstBloods === 1 ? "" : "S" })}</span>
       </div>
     </div>
 
     <div class="grid-2" style="margin-bottom:1.5rem;">
       <div class="hud-panel">
-        <div class="micro-label" style="margin-bottom:0.75rem;">OPERATOR IDENTITY &amp; CALLSIGN</div>
+        <div class="micro-label" style="margin-bottom:0.75rem;">${translate("OPERATOR IDENTITY & CALLSIGN")}</div>
         <div class="console-box" style="margin-bottom:1rem;">
           <div>&gt; whoami --verbose</div>
-          <div>email: <span class="console-line-amber">${escapeHtml(acc.email)}</span></div>
-          <div>roles: <span class="console-line-ok">${escapeHtml((acc.roles || [acc.role || "user"]).join(", "))}</span></div>
-          <div>created: ${escapeHtml(formatDate(acc.created_at))}</div>
-          <div>verified: ${
-            acc.email_verified
-              ? `<span class="console-line-ok">YES (${escapeHtml(formatDate(acc.email_verified_at))})</span>`
-              : `<span class="console-line-amber">NO</span>`
-          }</div>
+          <div>${translate("email:")} <span class="console-line-amber">${escapeHtml(acc.email)}</span></div>
+          <div>${translate("roles:")} <span class="console-line-ok">${escapeHtml((acc.roles || [acc.role || "user"]).map((role) => enumLabel("role", role)).join(", "))}</span></div>
+          <div>${translate("created: {value}", { value: escapeHtml(formatDate(acc.created_at)) })}</div>
+          <div>${translate("verified: {value}", { value: acc.email_verified
+              ? `<span class="console-line-ok">${translate("YES ({value})", { value: escapeHtml(formatDate(acc.email_verified_at)) })}</span>`
+              : `<span class="console-line-amber">${translate("NO")}</span>` })}</div>
         </div>
 
         <form id="account-handle-form" class="form-grid" style="margin-bottom:1rem;">
           <div class="field-group">
-            <label for="acc-callsign">Default Operator Callsign (used on flag captures)</label>
+            <label for="acc-callsign">${translate("Default Operator Callsign (used on flag captures)")}</label>
             <input id="acc-callsign" required minlength="2" maxlength="48" value="${escapeHtml(defaultHandle())}" />
           </div>
           <div class="card-actions">
-            <button type="submit" class="btn btn-sm btn-primary">Save Callsign</button>
-            <button type="button" class="btn btn-sm" id="btn-account-teams">Manage Squads &rarr;</button>
+            <button type="submit" class="btn btn-sm btn-primary">${translate("Save Callsign")}</button>
+            <button type="button" class="btn btn-sm" id="btn-account-teams">${translate("Manage Squads →")}</button>
           </div>
         </form>
 
         ${
           !acc.email_verified
             ? `<hr class="divider" style="margin:0.85rem 0;" />
-               <div class="micro-label" style="margin-bottom:0.5rem;">EMAIL VERIFICATION</div>
+               <div class="micro-label" style="margin-bottom:0.5rem;">${translate("EMAIL VERIFICATION")}</div>
                <div class="card-actions" style="margin-bottom:0.75rem;">
-                 <button type="button" class="btn btn-sm" id="btn-resend-verify">Resend Verification Email</button>
+                 <button type="button" class="btn btn-sm" id="btn-resend-verify">${translate("Resend Verification Email")}</button>
                </div>
                <form id="account-verify-token-form" class="form-grid">
                  <div class="field-group">
-                   <label for="acc-verify-token">Verification Token</label>
-                   <input id="acc-verify-token" required class="mono" placeholder="Paste email verification token" />
+                   <label for="acc-verify-token">${translate("Verification Token")}</label>
+                   <input id="acc-verify-token" required class="mono" placeholder="${escapeHtml(translate("Paste email verification token"))}" />
                  </div>
-                 <button type="submit" class="btn btn-sm btn-success">Verify Email Address</button>
+                 <button type="submit" class="btn btn-sm btn-success">${translate("Verify Email Address")}</button>
                </form>`
             : ""
         }
       </div>
 
       <div class="hud-panel">
-        <div class="micro-label" style="margin-bottom:0.75rem;">ROTATE CREDENTIALS // CHANGE PASSWORD</div>
+        <div class="micro-label" style="margin-bottom:0.75rem;">${translate("ROTATE CREDENTIALS // CHANGE PASSWORD")}</div>
         <p class="small text-muted" style="margin:0 0 0.85rem;">
-          Update your password directly against <code class="inline-code">/api/auth/account/password</code>.
+          ${translate("Edit the password for your account.")}
         </p>
         <form id="account-password-form" class="form-grid">
           <div class="field-group">
-            <label for="pw-current">Current Password</label>
+            <label for="pw-current">${translate("Current Password")}</label>
             <input id="pw-current" type="password" required autocomplete="current-password" />
           </div>
           <div class="field-group">
-            <label for="pw-new">New Password (minimum 8 characters)</label>
+            <label for="pw-new">${translate("New Password (minimum 8 characters)")}</label>
             <input id="pw-new" type="password" required minlength="8" autocomplete="new-password" />
           </div>
           <div class="field-group">
-            <label for="pw-confirm">Confirm New Password</label>
+            <label for="pw-confirm">${translate("Confirm New Password")}</label>
             <input id="pw-confirm" type="password" required minlength="8" autocomplete="new-password" />
           </div>
           <div class="card-actions">
-            <button type="submit" class="btn btn-primary">Update Password</button>
+            <button type="submit" class="btn btn-primary">${translate("Update Password")}</button>
           </div>
         </form>
       </div>
     </div>
 
     <div class="section-header">
-      <h2>PERSONAL CAPTURE LEDGER (${mySolves.length})</h2>
-      <button class="btn btn-sm" id="btn-account-challenges">Enter Challenge Matrix &rarr;</button>
+      <h2>${translate("PERSONAL CAPTURE LEDGER ({value})", { value: mySolves.length })}</h2>
+      <button class="btn btn-sm" id="btn-account-challenges">${translate("Enter Challenge Matrix →")}</button>
     </div>
     ${
       mySolves.length === 0
-        ? `<div class="empty-state">No flags submitted under your operator ID yet.</div>`
+        ? `<div class="empty-state">${translate("No flags submitted under your operator ID yet.")}</div>`
         : `<div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Status</th>
-                  <th>Target</th>
-                  <th>Squad</th>
-                  <th>Callsign</th>
-                  <th>Points</th>
-                  <th>Timestamp</th>
+                  <th>${translate("Status")}</th>
+                  <th>${translate("Target")}</th>
+                  <th>${translate("Squad")}</th>
+                  <th>${translate("Callsign")}</th>
+                  <th>${translate("Points")}</th>
+                  <th>${translate("Timestamp")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2830,12 +2825,12 @@ function renderAccountView() {
                     return `
                       <tr>
                         <td><span class="badge ${isFb ? "badge-danger" : "badge-live"}">${
-                      isFb ? "FIRST BLOOD" : "VERIFIED"
+                      isFb ? translate("FIRST BLOOD") : translate("VERIFIED")
                     }</span></td>
-                        <td><strong>${escapeHtml(ch?.title || `Target #${s.challenge_id}`)}</strong></td>
+                        <td><strong>${escapeHtml(ch?.title || translate("Target #{id}", { id: String(s.challenge_id) }))}</strong></td>
                         <td>${team ? `[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}` : `#${s.team_id}`}</td>
                         <td class="mono">${escapeHtml(s.solver_handle)}</td>
-                        <td class="points-tag">+${s.awarded_points}</td>
+                        <td class="points-tag">+${formatNumber(s.awarded_points)}</td>
                         <td class="mono small text-muted">${formatDate(s.created_at)}</td>
                       </tr>
                     `;
@@ -2858,15 +2853,15 @@ function renderAccountView() {
     if (nextHandle.length < 2) return;
     state.playerHandle = nextHandle;
     localStorage.setItem(STORAGE_HANDLE_KEY, nextHandle);
-    showToast(`Operator callsign updated to "${nextHandle}".`, "success");
+    showToast(translate("Operator callsign updated to \"{nextHandle}\".", { nextHandle: nextHandle }), "success");
   });
 
   container.querySelector("#btn-resend-verify")?.addEventListener("click", async () => {
     try {
       await resendAccountVerificationEmail(client);
-      showToast("Verification email dispatched (check server mail delivery/logs).", "success");
+      showToast(translate("Verification email dispatched (check server mail delivery/logs)."), "success");
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not resend verification email"), "error");
+      showToast(apiErrorMessage(error, translate("Could not resend verification email")), "error");
     }
   });
 
@@ -2876,10 +2871,10 @@ function renderAccountView() {
       await verifyEmailAddress(client, {
         body: { token: container.querySelector("#acc-verify-token").value.trim() },
       });
-      showToast("Email address verified!", "success");
+      showToast(translate("Email address verified!"), "success");
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Verification token rejected"), "error");
+      showToast(apiErrorMessage(error, translate("Verification token rejected")), "error");
     }
   });
 
@@ -2889,17 +2884,17 @@ function renderAccountView() {
     const new_password = container.querySelector("#pw-new").value;
     const confirmPw = container.querySelector("#pw-confirm").value;
     if (new_password !== confirmPw) {
-      showToast("New password and confirmation do not match.", "error");
+      showToast(translate("New password and confirmation do not match."), "error");
       return;
     }
     try {
       await changeAccountPassword(client, {
         body: { current_password, new_password },
       });
-      showToast("Credentials rotated successfully.", "success");
+      showToast(translate("Credentials rotated successfully."), "success");
       container.querySelector("#account-password-form").reset();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not update password"), "error");
+      showToast(apiErrorMessage(error, translate("Could not update password")), "error");
     }
   });
 }
@@ -2945,7 +2940,7 @@ function computeIntegrityReport(scopedSolves, scopedRegs) {
 function renderOrganizerView() {
   const container = document.getElementById("view-organizer");
   if (!isAdmin()) {
-    container.innerHTML = `<div class="empty-state">LAB STUDIO requires an authenticated admin operator.</div>`;
+    container.innerHTML = `<div class="empty-state">${translate("LAB STUDIO requires an authenticated admin operator.")}</div>`;
     return;
   }
 
@@ -2960,18 +2955,20 @@ function renderOrganizerView() {
   const integrity = computeIntegrityReport(scopedSolvesGlobal, scopedRegsGlobal);
 
   const tabs = [
-    { id: "analytics", label: `TELEMETRY & ANALYTICS` },
+    { id: "analytics", label: translate("TELEMETRY & ANALYTICS") },
     {
       id: "integrity",
-      label: `ANTI-CHEAT${integrity.alerts.length ? ` (${integrity.alerts.length})` : ""}`,
+      label: integrity.alerts.length
+        ? translate("FAIR PLAY ({count})", { count: integrity.alerts.length })
+        : translate("FAIR PLAY"),
     },
-    { id: "users", label: state.adminUsers.length ? `USERS (${state.adminUsers.length})` : "USERS" },
-    { id: "squads", label: `SQUADS (${state.teams.length})` },
-    { id: "overview", label: `OPERATIONS (${state.events.length})` },
-    { id: "create-event", label: "+ NEW EVENT" },
-    { id: "create-challenge", label: "+ NEW TARGET" },
-    { id: "challenges", label: `TARGETS (${state.challenges.length || state.publishedCount})` },
-    { id: "comms", label: `COMMS & AUDIT` },
+    { id: "users", label: state.adminUsers.length ? translate("USERS ({count})", { count: state.adminUsers.length }) : translate("USERS") },
+    { id: "squads", label: translate("TEAMS ({count})", { count: state.teams.length }) },
+    { id: "overview", label: translate("OPERATIONS ({value})", { value: state.events.length }) },
+    { id: "create-event", label: translate("+ NEW EVENT") },
+    { id: "create-challenge", label: translate("+ NEW TARGET") },
+    { id: "challenges", label: translate("CHALLENGES ({count})", { count: state.challenges.length || state.publishedCount }) },
+    { id: "comms", label: translate("COMMS & AUDIT") },
   ];
 
   let bodyHtml = "";
@@ -2979,28 +2976,28 @@ function renderOrganizerView() {
     bodyHtml = `
       <div class="filters-bar" style="justify-content:space-between; margin-bottom:1.1rem;">
         <div style="display:flex; gap:0.65rem; align-items:center; flex-wrap:wrap;">
-          <span class="micro-label" style="margin:0;">DETECTION SCOPE</span>
-          <select id="admin-analytics-event" aria-label="Anti-cheat event scope">
-            <option value="all" ${adminEventId === null ? "selected" : ""}>ALL OPERATIONS (GLOBAL)</option>
+          <span class="micro-label" style="margin:0;">${translate("DETECTION SCOPE")}</span>
+          <select id="admin-analytics-event" aria-label="${escapeHtml(translate("Anti-cheat event scope"))}">
+            <option value="all" ${adminEventId === null ? "selected" : ""}>${translate("ALL OPERATIONS (GLOBAL)")}</option>
             ${state.events
               .map(
                 (ev) =>
                   `<option value="${ev.id}" ${adminEventId === ev.id ? "selected" : ""}>${escapeHtml(
                     ev.title
-                  )} (${escapeHtml(ev.status)})</option>`
+                  )} (${escapeHtml(enumLabel("status", ev.status))})</option>`
               )
               .join("")}
           </select>
         </div>
         <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
-          <button class="btn btn-sm" id="btn-export-integrity">Export Audit JSON</button>
-          <button class="btn btn-sm" id="btn-admin-refresh-analytics">Re-Scan Telemetry</button>
+          <button class="btn btn-sm" id="btn-export-integrity">${translate("Export Audit JSON")}</button>
+          <button class="btn btn-sm" id="btn-admin-refresh-analytics">${translate("Re-Scan Telemetry")}</button>
         </div>
       </div>
 
       <div class="kpi-grid-4">
         <div class="kpi-card">
-          <span class="kpi-label">INTEGRITY INDEX</span>
+          <span class="kpi-label">${translate("INTEGRITY INDEX")}</span>
           <span class="kpi-value" style="color:${
             integrity.integrityScore >= 85
               ? "var(--success)"
@@ -3008,27 +3005,27 @@ function renderOrganizerView() {
                 ? "var(--amber-bright)"
                 : "var(--danger)"
           };">${integrity.integrityScore}%</span>
-          <span class="kpi-delta">${integrity.alerts.length === 0 ? "ALL SIGNALS NOMINAL" : `${integrity.alerts.length} SIGNAL(S) FLAGGED`}</span>
+          <span class="kpi-delta">${integrity.alerts.length === 0 ? translate("ALL SIGNALS NOMINAL") : translate("{value} SIGNAL(S) FLAGGED", { value: integrity.alerts.length })}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">CRITICAL ALERTS</span>
+          <span class="kpi-label">${translate("CRITICAL ALERTS")}</span>
           <span class="kpi-value" style="color:${integrity.criticalCount > 0 ? "var(--danger)" : "var(--text)"};">${integrity.criticalCount}</span>
-          <span class="kpi-delta">COLLUSION / BURST &le;25s</span>
+          <span class="kpi-delta">${translate("COLLUSION / BURST &le;25s")}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">HIGH SEVERITY</span>
+          <span class="kpi-label">${translate("HIGH SEVERITY")}</span>
           <span class="kpi-value" style="color:${integrity.highCount > 0 ? "#fb923c" : "var(--text)"};">${integrity.highCount}</span>
-          <span class="kpi-delta">CORRELATED / UNVERIFIED</span>
+          <span class="kpi-delta">${translate("CORRELATED / UNVERIFIED")}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">MEDIUM ANOMALIES</span>
+          <span class="kpi-label">${translate("MEDIUM ANOMALIES")}</span>
           <span class="kpi-value">${integrity.mediumCount}</span>
-          <span class="kpi-delta">CALLSIGN DRIFT / INSTANT SOLVE</span>
+          <span class="kpi-delta">${translate("CALLSIGN DRIFT / INSTANT SOLVE")}</span>
         </div>
       </div>
 
       <div class="viz-panel hud-panel" style="margin-bottom:1.35rem;">
-        <div class="micro-label" style="margin-bottom:0.55rem;">INTER-SOLVE CADENCE &amp; BURST ANOMALY MONITOR (SECONDS BETWEEN CONSECUTIVE SQUAD CAPTURES)</div>
+        <div class="micro-label" style="margin-bottom:0.55rem;">${translate("INTER-SOLVE CADENCE & BURST ANOMALY MONITOR (SECONDS BETWEEN CONSECUTIVE SQUAD CAPTURES)")}</div>
         ${renderAntiCheatCadenceChart({
           solves: scopedSolvesGlobal,
           teams: state.teams,
@@ -3037,26 +3034,26 @@ function renderOrganizerView() {
       </div>
 
       <div class="section-header">
-        <h2>THREAT INTELLIGENCE // INTEGRITY ALERT FEED (${integrity.alerts.length})</h2>
+        <h2>${translate("THREAT INTELLIGENCE // INTEGRITY ALERT FEED ({value})", { value: integrity.alerts.length })}</h2>
       </div>
       ${
         integrity.alerts.length === 0
           ? `<div class="hud-panel" style="text-align:center; padding:1.75rem;">
-               <span class="badge badge-clean" style="margin-bottom:0.65rem;">INTEGRITY VERIFIED // ZERO ANOMALIES</span>
+               <span class="badge badge-clean" style="margin-bottom:0.65rem;">${translate("INTEGRITY VERIFIED // ZERO ANOMALIES")}</span>
                <p class="small text-secondary" style="margin:0.45rem 0 0;">
-                 Automated heuristics checked ${scopedSolvesGlobal.length} capture(s), ${state.teams.length} squad(s), and ${state.adminUsers.length} operator(s) for rapid-fire bursts, cross-squad flag sharing, multi-squad collusion, callsign drift, and unverified high-value captures.
+                 ${translate("Automated heuristics checked {value} capture(s), {value2} squad(s), and {value3} operator(s) for rapid-fire bursts, cross-squad flag sharing, multi-squad collusion, callsign drift, and unverified high-value captures.", { value: scopedSolvesGlobal.length, value2: state.teams.length, value3: state.adminUsers.length })}
                </p>
              </div>`
           : `<div class="table-wrap">
                <table>
                  <thead>
                    <tr>
-                     <th>Severity</th>
-                     <th>Signal</th>
-                     <th>Subject</th>
-                     <th>Telemetry Evidence</th>
-                     <th>Time</th>
-                     <th>Enforcement</th>
+                     <th>${translate("Severity")}</th>
+                     <th>${translate("Signal")}</th>
+                     <th>${translate("Subject")}</th>
+                     <th>${translate("Telemetry Evidence")}</th>
+                     <th>${translate("Time")}</th>
+                     <th>${translate("Enforcement")}</th>
                    </tr>
                  </thead>
                  <tbody>
@@ -3065,7 +3062,7 @@ function renderOrganizerView() {
                        (a) => `
                          <tr>
                            <td><span class="badge badge-${escapeHtml(a.severity)}">${escapeHtml(
-                         a.severity.toUpperCase()
+                         enumLabel("severity", a.severity)
                        )}</span></td>
                            <td class="mono small"><strong>${escapeHtml(a.signal)}</strong></td>
                            <td>${escapeHtml(a.subject)}</td>
@@ -3075,18 +3072,18 @@ function renderOrganizerView() {
                              <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                                ${
                                  a.solveId
-                                   ? `<button class="btn btn-sm btn-danger" data-revoke-solve="${a.solveId}">Revoke Solve</button>`
+                                   ? `<button class="btn btn-sm btn-danger" data-revoke-solve="${a.solveId}">${translate("Revoke Solve")}</button>`
                                    : ""
                                }
                                ${
                                  a.userId
-                                   ? `<button class="btn btn-sm" data-jump-user="${a.userId}">Inspect User</button>`
+                                   ? `<button class="btn btn-sm" data-jump-user="${a.userId}">${translate("Inspect User")}</button>`
                                    : ""
                                }
                                ${
                                  a.teamId
-                                   ? `<button class="btn btn-sm" data-open-dossier="${a.teamId}">Dossier</button>
-                                      <button class="btn btn-sm btn-danger" data-admin-disband-team="${a.teamId}">Disband Squad</button>`
+                                   ? `<button class="btn btn-sm" data-open-dossier="${a.teamId}">${translate("Dossier")}</button>
+                                      <button class="btn btn-sm btn-danger" data-admin-disband-team="${a.teamId}">${translate("Disband Squad")}</button>`
                                    : ""
                                }
                              </div>
@@ -3124,51 +3121,51 @@ function renderOrganizerView() {
 
     bodyHtml = `
       <div class="hud-panel" style="margin-bottom:1.35rem;">
-        <div class="micro-label" style="margin-bottom:0.7rem;">PROVISION NEW OPERATOR ACCOUNT</div>
+        <div class="micro-label" style="margin-bottom:0.7rem;">${translate("PROVISION NEW OPERATOR ACCOUNT")}</div>
         <form id="admin-create-user-form" class="form-grid">
           <div class="form-row-2">
             <div class="field-group">
-              <label for="nu-email">Email</label>
-              <input id="nu-email" type="email" required placeholder="player@flagforge.local" />
+              <label for="nu-email">${translate("Email")}</label>
+              <input id="nu-email" type="email" required placeholder="${escapeHtml(translate("player@flagforge.local"))}" />
             </div>
             <div class="field-group">
-              <label for="nu-password">Initial Password (min 8 chars)</label>
-              <input id="nu-password" type="password" required minlength="8" placeholder="Temporary password" />
+              <label for="nu-password">${translate("Initial Password (min 8 chars)")}</label>
+              <input id="nu-password" type="password" required minlength="8" placeholder="${escapeHtml(translate("Temporary password"))}" />
             </div>
             <div class="field-group">
-              <label for="nu-role">Role</label>
+              <label for="nu-role">${translate("Role")}</label>
               <select id="nu-role">
-                <option value="user" selected>USER (PLAYER)</option>
-                <option value="admin">ADMIN (ORGANIZER)</option>
+                <option value="user" selected>${translate("USER (PLAYER)")}</option>
+                <option value="admin">${translate("ADMIN (ORGANIZER)")}</option>
               </select>
             </div>
             <div class="field-group" style="justify-content:flex-end;">
               <label class="checkbox-pill">
-                <input id="nu-verified" type="checkbox" checked /> PRE-VERIFY EMAIL
+                <input id="nu-verified" type="checkbox" checked /> ${translate("PRE-VERIFY EMAIL")}
               </label>
             </div>
           </div>
           <div>
-            <button type="submit" class="btn btn-sm btn-primary">Create Operator</button>
+            <button type="submit" class="btn btn-sm btn-primary">${translate("Create Operator")}</button>
           </div>
         </form>
       </div>
 
       <div class="filters-bar">
-        <input id="admin-user-search" type="search" placeholder="SEARCH USERS BY EMAIL OR ID..." value="${escapeHtml(
+        <input id="admin-user-search" type="search" placeholder="${escapeHtml(translate("SEARCH USERS BY EMAIL OR ID..."))}" value="${escapeHtml(
           state.filters.userSearch
         )}" style="min-width:240px; flex:1;" />
-        <select id="admin-user-role-filter" aria-label="Filter by role">
-          <option value="all" ${state.filters.userRole === "all" ? "selected" : ""}>ALL ROLES</option>
-          <option value="admin" ${state.filters.userRole === "admin" ? "selected" : ""}>ADMINS</option>
-          <option value="user" ${state.filters.userRole === "user" ? "selected" : ""}>PLAYERS</option>
+        <select id="admin-user-role-filter" aria-label="${escapeHtml(translate("Filter by role"))}">
+          <option value="all" ${state.filters.userRole === "all" ? "selected" : ""}>${translate("ALL ROLES")}</option>
+          <option value="admin" ${state.filters.userRole === "admin" ? "selected" : ""}>${translate("ADMINS")}</option>
+          <option value="user" ${state.filters.userRole === "user" ? "selected" : ""}>${translate("PLAYERS")}</option>
         </select>
-        <select id="admin-user-ver-filter" aria-label="Filter by verification">
-          <option value="all" ${state.filters.userVerified === "all" ? "selected" : ""}>ALL STATUS</option>
-          <option value="verified" ${state.filters.userVerified === "verified" ? "selected" : ""}>VERIFIED</option>
-          <option value="unverified" ${state.filters.userVerified === "unverified" ? "selected" : ""}>UNVERIFIED</option>
+        <select id="admin-user-ver-filter" aria-label="${escapeHtml(translate("Filter by verification"))}">
+          <option value="all" ${state.filters.userVerified === "all" ? "selected" : ""}>${translate("ALL STATUS")}</option>
+          <option value="verified" ${state.filters.userVerified === "verified" ? "selected" : ""}>${translate("VERIFIED")}</option>
+          <option value="unverified" ${state.filters.userVerified === "unverified" ? "selected" : ""}>${translate("UNVERIFIED")}</option>
         </select>
-        <button class="btn btn-sm" id="btn-admin-refresh-analytics">Refresh</button>
+        <button class="btn btn-sm" id="btn-admin-refresh-analytics">${translate("Refresh")}</button>
       </div>
 
       <div class="table-wrap">
@@ -3176,16 +3173,16 @@ function renderOrganizerView() {
           <thead>
             <tr>
               <th>ID</th>
-              <th>Operator Email</th>
-              <th>Role</th>
-              <th>Verification</th>
-              <th>Squads</th>
-              <th>Captures</th>
-              <th>Controls</th>
+              <th>${translate("Operator Email")}</th>
+              <th>${translate("Role")}</th>
+              <th>${translate("Verification")}</th>
+              <th>${translate("Squads")}</th>
+              <th>${translate("Captures")}</th>
+              <th>${translate("Controls")}</th>
             </tr>
           </thead>
           <tbody id="admin-users-tbody">
-            <tr id="admin-users-empty" class="is-hidden"><td colspan="7" class="text-muted">No operator accounts match current filters.</td></tr>
+            <tr id="admin-users-empty" class="is-hidden"><td colspan="7" class="text-muted">${translate("No operator accounts match current filters.")}</td></tr>
             ${state.adminUsers
               .map((u) => {
                 const role = (u.role || u.roles?.[0] || "user").toLowerCase();
@@ -3200,14 +3197,14 @@ function renderOrganizerView() {
                     <td class="mono">#${u.id}</td>
                     <td>
                       <strong>${escapeHtml(u.email)}</strong>
-                      ${isSelf ? ' <span class="badge badge-info">YOU</span>' : ""}
-                      <div class="mono small text-muted">Joined ${formatDate(u.created_at)}</div>
+                      ${isSelf ? ` <span class="badge badge-info">${translate("YOU")}</span>` : ""}
+                      <div class="mono small text-muted">${translate("Joined {createdat}", { createdat: formatDate(u.created_at) })}</div>
                     </td>
                     <td><span class="badge ${role === "admin" ? "badge-admin" : "badge-muted"}">${escapeHtml(
-                  role.toUpperCase()
+                  enumLabel("role", role)
                 )}</span></td>
                     <td><span class="badge ${u.email_verified ? "badge-solved" : "badge-upcoming"}">${
-                  u.email_verified ? "VERIFIED" : "UNVERIFIED"
+                  u.email_verified ? translate("VERIFIED") : translate("UNVERIFIED")
                 }</span></td>
                     <td>
                       ${
@@ -3218,25 +3215,25 @@ function renderOrganizerView() {
                               .join(" ")
                       }
                     </td>
-                    <td class="mono small">${solveStat.count}S &middot; <strong style="color:var(--amber-bright);">${solveStat.pts}p</strong></td>
+                    <td class="mono small">${translate("{count}S ·", { count: solveStat.count })} <strong style="color:var(--amber-bright);">${translate("{pts}p", { pts: solveStat.pts })}</strong></td>
                     <td>
                       <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                         <button class="btn btn-sm" data-admin-toggle-verify="${u.id}" data-next-verified="${
                   u.email_verified ? "0" : "1"
-                }">${u.email_verified ? "Unverify" : "Verify"}</button>
+                }">${u.email_verified ? translate("Unverify") : translate("Verify")}</button>
                         ${
                           !u.email_verified
-                            ? `<button class="btn btn-sm" data-admin-resend-verify="${u.id}">Resend</button>`
+                            ? `<button class="btn btn-sm" data-admin-resend-verify="${u.id}">${translate("Resend")}</button>`
                             : ""
                         }
                         ${
                           !isSelf
                             ? `<button class="btn btn-sm" data-admin-set-role="${u.id}" data-next-role="${
                                 role === "admin" ? "user" : "admin"
-                              }">${role === "admin" ? "Demote" : "Make Admin"}</button>
+                              }">${role === "admin" ? translate("Demote") : translate("Make Admin")}</button>
                                <button class="btn btn-sm btn-danger" data-admin-delete-user="${u.id}" data-user-email="${escapeHtml(
                                 u.email
-                              )}">Delete</button>`
+                              )}">${translate("Delete")}</button>`
                             : ""
                         }
                       </div>
@@ -3284,13 +3281,13 @@ function renderOrganizerView() {
 
     bodyHtml = `
       <div class="filters-bar">
-        <input id="admin-squad-search" type="search" placeholder="SEARCH SQUADS BY NAME, TAG, OR AFFILIATION..." value="${escapeHtml(
+        <input id="admin-squad-search" type="search" placeholder="${escapeHtml(translate("SEARCH SQUADS BY NAME, TAG, OR AFFILIATION..."))}" value="${escapeHtml(
           state.filters.squadSearch
         )}" style="min-width:260px; flex:1;" />
-        <button class="btn btn-sm" id="btn-admin-refresh-analytics">Refresh</button>
+        <button class="btn btn-sm" id="btn-admin-refresh-analytics">${translate("Refresh")}</button>
       </div>
 
-      <div id="admin-squads-empty" class="empty-state is-hidden">No squads match current search.</div>
+      <div id="admin-squads-empty" class="empty-state is-hidden">${translate("No squads match current search.")}</div>
       <div id="admin-squads-grid" class="grid-cards">
         ${state.teams
           .map((team) => {
@@ -3307,45 +3304,45 @@ function renderOrganizerView() {
                   <div>
                     <h3 class="card-title">[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}</h3>
                     <div class="card-meta" style="margin-top:0.25rem;">
-                      <span>CAPTAIN: ${escapeHtml(captain?.email || `User #${team.captain_user_id}`)}</span>
+                      <span>${translate("CAPTAIN: {value}", { value: escapeHtml(captain?.email || translate("User #{id}", { id: String(team.captain_user_id) })) })}</span>
                     </div>
                   </div>
-                  <span class="points-tag">${solveStat.pts} PTS</span>
+                  <span class="points-tag">${translate("{pts} PTS", { pts: solveStat.pts })}</span>
                 </div>
 
                 <div class="card-meta">
-                  <span>${members.length} OPS</span>
+                  <span>${translate("{value} OPS", { value: members.length })}</span>
                   <span>&middot;</span>
-                  <span>${solveStat.count} SOLVES</span>
+                  <span>${translate("{count} SOLVES", { count: solveStat.count })}</span>
                   <span>&middot;</span>
-                  <span>${regs.length} EVENT LINK${regs.length === 1 ? "" : "S"}</span>
+                  <span>${translate("{value} EVENT LINK{pluralSuffix}", { value: regs.length, pluralSuffix: regs.length === 1 ? "" : "S" })}</span>
                 </div>
 
                 ${
                   invite
                     ? `<div class="code-box">
-                        <span>KEY: <strong>${escapeHtml(invite.code)}</strong></span>
+                        <span>${translate("KEY:")} <strong>${escapeHtml(invite.code)}</strong></span>
                         <div style="display:flex; gap:0.35rem;">
-                          <button class="btn btn-sm" data-admin-copy-invite="${escapeHtml(invite.code)}">Copy</button>
-                          <button class="btn btn-sm" data-admin-rotate-invite="${invite.id}" data-team-id="${team.id}" data-captain-id="${team.captain_user_id}">Rotate</button>
+                          <button class="btn btn-sm" data-admin-copy-invite="${escapeHtml(invite.code)}">${translate("Copy")}</button>
+                          <button class="btn btn-sm" data-admin-rotate-invite="${invite.id}" data-team-id="${team.id}" data-captain-id="${team.captain_user_id}">${translate("Rotate")}</button>
                         </div>
                       </div>`
                     : ""
                 }
 
                 <div>
-                  <div class="micro-label">ROSTER (CLICK &times; TO REMOVE)</div>
+                  <div class="micro-label">${translate("ROSTER (CLICK × TO REMOVE)")}</div>
                   <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
                     ${
                       members.length === 0
-                        ? '<span class="small text-muted">No members</span>'
+                        ? `<span class="small text-muted">${translate("No members")}</span>`
                         : members
                             .map((m) => {
                               const mu = userById.get(m.user_id);
                               return `
-                                <span class="member-chip" title="${escapeHtml(mu?.email || `User #${m.user_id}`)}">
-                                  ${escapeHtml(m.handle)} (${escapeHtml(m.role)})
-                                  <button type="button" class="chip-remove" data-admin-kick-member="${m.id}" title="Remove from squad">&times;</button>
+                                <span class="member-chip" title="${escapeHtml(mu?.email || translate("User #{id}", { id: String(m.user_id) }))}">
+                                  ${escapeHtml(m.handle)} (${escapeHtml(enumLabel("role", m.role))})
+                                  <button type="button" class="chip-remove" data-admin-kick-member="${m.id}" title="${escapeHtml(translate("Remove from squad"))}">&times;</button>
                                 </span>
                               `;
                             })
@@ -3355,18 +3352,18 @@ function renderOrganizerView() {
                 </div>
 
                 <div>
-                  <div class="micro-label">EVENT REGISTRATIONS (CLICK &times; TO UNREGISTER)</div>
+                  <div class="micro-label">${translate("EVENT REGISTRATIONS (CLICK × TO UNREGISTER)")}</div>
                   <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
                     ${
                       regs.length === 0
-                        ? '<span class="small text-muted">No active registrations</span>'
+                        ? `<span class="small text-muted">${translate("No active registrations")}</span>`
                         : regs
                             .map((r) => {
                               const ev = eventById.get(r.event_id);
                               return `
                                 <span class="member-chip">
-                                  ${escapeHtml(ev?.title || `Event #${r.event_id}`)}
-                                  <button type="button" class="chip-remove" data-admin-del-reg="${r.id}" title="Remove registration">&times;</button>
+                                  ${escapeHtml(ev?.title || translate("Event #{id}", { id: String(r.event_id) }))}
+                                  <button type="button" class="chip-remove" data-admin-del-reg="${r.id}" title="${escapeHtml(translate("Remove registration"))}">&times;</button>
                                 </span>
                               `;
                             })
@@ -3376,8 +3373,8 @@ function renderOrganizerView() {
                        </div>
 
                         <div class="card-actions">
-                          <button class="btn btn-sm" data-open-dossier="${team.id}">Squad Dossier</button>
-                          <button class="btn btn-sm btn-danger" data-admin-disband-team="${team.id}">Disband Squad</button>
+                          <button class="btn btn-sm" data-open-dossier="${team.id}">${translate("Squad Dossier")}</button>
+                          <button class="btn btn-sm btn-danger" data-admin-disband-team="${team.id}">${translate("Disband Squad")}</button>
                         </div>
                       </article>
                     `;
@@ -3386,6 +3383,9 @@ function renderOrganizerView() {
       </div>
     `;
   } else if (state.orgTab === "analytics") {
+    const scopeTitle = adminEventId
+      ? state.events.find((event) => event.id === adminEventId)?.title || translate("Event #{id}", { id: String(adminEventId) })
+      : translate("All events");
     const scopedChallenges = adminEventId
       ? state.challenges.filter((c) => c.event_id === adminEventId)
       : state.challenges;
@@ -3413,55 +3413,55 @@ function renderOrganizerView() {
     bodyHtml = `
       <div class="filters-bar" style="justify-content:space-between; margin-bottom:1.1rem;">
         <div style="display:flex; gap:0.65rem; align-items:center; flex-wrap:wrap;">
-          <span class="micro-label" style="margin:0;">TELEMETRY SCOPE</span>
-          <select id="admin-analytics-event" aria-label="Admin analytics event scope">
-            <option value="all" ${adminEventId === null ? "selected" : ""}>ALL OPERATIONS (GLOBAL)</option>
+          <span class="micro-label" style="margin:0;">${translate("TELEMETRY SCOPE")}</span>
+          <select id="admin-analytics-event" aria-label="${escapeHtml(translate("Admin analytics event scope"))}">
+            <option value="all" ${adminEventId === null ? "selected" : ""}>${translate("ALL OPERATIONS (GLOBAL)")}</option>
             ${state.events
               .map(
                 (ev) =>
                   `<option value="${ev.id}" ${adminEventId === ev.id ? "selected" : ""}>${escapeHtml(
                     ev.title
-                  )} (${escapeHtml(ev.status)})</option>`
+                  )} (${escapeHtml(enumLabel("status", ev.status))})</option>`
               )
               .join("")}
           </select>
         </div>
-        <button class="btn btn-sm" id="btn-admin-refresh-analytics">Sync Live Telemetry</button>
+        <button class="btn btn-sm" id="btn-admin-refresh-analytics">${translate("Sync Live Telemetry")}</button>
       </div>
 
       <div class="kpi-grid-4">
         <div class="kpi-card">
-          <span class="kpi-label">TARGETS (PUBLISHED / DRAFT)</span>
+          <span class="kpi-label">${translate("TARGETS (PUBLISHED / DRAFT)")}</span>
           <span class="kpi-value">${publishedScoped.length} <span class="small text-muted">/ ${draftScoped.length}</span></span>
-          <span class="kpi-delta">${scopedPointPool} PTS POOL</span>
+          <span class="kpi-delta">${translate("{scopedPointPool} PTS POOL", { scopedPointPool: scopedPointPool })}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">VERIFIED CAPTURES</span>
+          <span class="kpi-label">${translate("VERIFIED CAPTURES")}</span>
           <span class="kpi-value">${scopedSolves.length}</span>
-          <span class="kpi-delta">${awardedPts} PTS AWARDED &middot; ${avgSolveRatePct}% RATE</span>
+          <span class="kpi-delta">${translate("{awardedPts} PTS AWARDED · {avgSolveRatePct}% RATE", { awardedPts: awardedPts, avgSolveRatePct: avgSolveRatePct })}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">ACTIVE SQUADS / LINKS</span>
+          <span class="kpi-label">${translate("ACTIVE SQUADS / LINKS")}</span>
           <span class="kpi-value">${scopedTeams.length}</span>
-          <span class="kpi-delta">${scopedRegs.length} REG &middot; ${state.teamMembers.length} OPERATORS</span>
+          <span class="kpi-delta">${translate("{value} REG · {value2} OPERATORS", { value: scopedRegs.length, value2: state.teamMembers.length })}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">UNCRACKED TARGETS</span>
+          <span class="kpi-label">${translate("UNCRACKED TARGETS")}</span>
           <span class="kpi-value">${uncrackedCount}</span>
           <span class="kpi-delta">${
-            missingSecrets > 0 ? `! ${missingSecrets} MISSING SECRET` : `${state.secrets.length} FLAGS ISOLATED`
+            missingSecrets > 0 ? translate("! {missingSecrets} MISSING SECRET", { missingSecrets: missingSecrets }) : translate("{value} FLAGS ISOLATED", { value: state.secrets.length })
           }</span>
         </div>
       </div>
 
       <div class="grid-2" style="margin-bottom:1.25rem;">
         <div class="viz-panel hud-panel">
-          <div class="micro-label" style="margin-bottom:0.55rem;">CAPTURE VELOCITY &amp; CUMULATIVE TELEMETRY</div>
+          <div class="micro-label" style="margin-bottom:0.55rem;">${translate("CAPTURE VELOCITY & CUMULATIVE TELEMETRY")}</div>
           ${renderSolveVelocityChart({ solves: scopedSolves })}
         </div>
 
         <div class="viz-panel hud-panel">
-          <div class="micro-label" style="margin-bottom:0.55rem;">TOP SQUAD SCORE PROGRESSION</div>
+          <div class="micro-label" style="margin-bottom:0.55rem;">${translate("TOP SQUAD SCORE PROGRESSION")}</div>
           ${renderScoreProgressionChart({
             solves: scopedSolves,
             teams: state.teams,
@@ -3472,7 +3472,7 @@ function renderOrganizerView() {
 
       <div class="grid-2" style="margin-bottom:1.25rem;">
         <div class="viz-panel hud-panel">
-          <div class="micro-label" style="margin-bottom:0.55rem;">TARGET SOLVE RATE &amp; BOTTLENECK MONITOR (${scopedChallenges.length})</div>
+          <div class="micro-label" style="margin-bottom:0.55rem;">${translate("TARGET SOLVE RATE & BOTTLENECK MONITOR ({value})", { value: scopedChallenges.length })}</div>
           ${renderChallengeSolveRateChart({
             challenges: scopedChallenges,
             solves: scopedSolves,
@@ -3482,7 +3482,7 @@ function renderOrganizerView() {
         </div>
 
         <div class="viz-panel hud-panel">
-          <div class="micro-label" style="margin-bottom:0.55rem;">DOMAIN POINT ALLOCATION VS. CAPTURES</div>
+          <div class="micro-label" style="margin-bottom:0.55rem;">${translate("DOMAIN POINT ALLOCATION VS. CAPTURES")}</div>
           ${renderDomainPerformanceChart({
             challenges: publishedScoped,
             solves: scopedSolves,
@@ -3493,7 +3493,7 @@ function renderOrganizerView() {
 
       <div class="grid-2">
         <div class="viz-panel hud-panel">
-          <div class="micro-label" style="margin-bottom:0.65rem;">SQUAD PERFORMANCE &amp; ROSTER DENSITY</div>
+          <div class="micro-label" style="margin-bottom:0.65rem;">${translate("SQUAD PERFORMANCE & ROSTER DENSITY")}</div>
           ${renderSquadMetricsChart({
             teams: scopedTeams,
             solves: scopedSolves,
@@ -3502,25 +3502,21 @@ function renderOrganizerView() {
         </div>
 
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.65rem;">LIVE TELEMETRY CONSOLE</div>
+          <div class="micro-label" style="margin-bottom:0.65rem;">${translate("LIVE TELEMETRY CONSOLE")}</div>
           <div class="console-box">
-            <div>&gt; telemetry --scope ${adminEventId ? `event:${adminEventId}` : "global"}</div>
-            <div class="console-line-ok">[+] runtime: flagforge_ctf (sqlx + declarative policies)</div>
-            <div class="console-line-ok">[+] secret vault: ${state.secrets.length} flags isolated (admin-only)</div>
-            <div class="console-line-amber">[+] live events: ${
-              state.events.filter((e) => e.status === "live").length
-            } / ${state.events.length} &middot; uncracked targets: ${uncrackedCount}</div>
-            <div>[+] latest capture: ${
-              latestSolve
-                ? `#${latestSolve.id} by ${escapeHtml(latestSolve.solver_handle)} (+${latestSolve.awarded_points} PTS @ ${formatDate(
+            <div>${translate("> telemetry --scope {value}", { value: escapeHtml(scopeTitle) })}</div>
+            <div class="console-line-ok">${translate("[+] runtime: flagforge_ctf (sqlx + declarative policies)")}</div>
+            <div class="console-line-ok">${translate("[+] secret vault: {value} flags isolated (admin-only)", { value: state.secrets.length })}</div>
+            <div class="console-line-amber">${translate("[+] live events: {value} / {value2} · uncracked targets: {uncrackedCount}", { value: state.events.filter((e) => e.status === "live").length, value2: state.events.length, uncrackedCount: uncrackedCount })}</div>
+            <div>${translate("[+] latest capture: {value}", { value: latestSolve
+                ? translate("#{id} by {solverhandle} (+{awardedpoints} PTS @ {value})", { id: latestSolve.id, solverhandle: escapeHtml(latestSolve.solver_handle), awardedpoints: latestSolve.awarded_points, value: formatDate(
                     latestSolve.created_at
-                  )})`
-                : "awaiting first verified flag submission"
-            }</div>
+                  ) })
+                : translate("awaiting first verified flag submission") })}</div>
           </div>
           <div class="card-actions" style="margin-top:0.85rem;">
-            <button class="btn btn-sm btn-primary" id="btn-seed-demo">Create Practice Event (6 Challenges)</button>
-            <button class="btn btn-sm" id="btn-view-secrets">Inspect Secret Vault (${state.secrets.length})</button>
+            <button class="btn btn-sm btn-primary" id="btn-seed-demo">${translate("Create Practice Event (6 Challenges)")}</button>
+            <button class="btn btn-sm" id="btn-view-secrets">${translate("Inspect Secret Vault ({value})", { value: state.secrets.length })}</button>
           </div>
         </div>
       </div>
@@ -3529,10 +3525,10 @@ function renderOrganizerView() {
     bodyHtml = `
       <div class="grid-2">
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.75rem;">DEPLOYED OPERATIONS</div>
+          <div class="micro-label" style="margin-bottom:0.75rem;">${translate("DEPLOYED OPERATIONS")}</div>
           ${
             state.events.length === 0
-              ? `<p class="text-muted small">No events yet. Use the console to seed the 6-target starter operation.</p>`
+              ? `<p class="text-muted small">${translate("No events yet. Use the console to seed the 6-target starter operation.")}</p>`
               : `<div class="form-grid">
                   ${state.events
                     .map(
@@ -3542,22 +3538,22 @@ function renderOrganizerView() {
                             <div>
                               <strong>${escapeHtml(ev.title)}</strong>
                               <div class="card-meta" style="margin-top:0.25rem;">
-                                <span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(ev.status)}</span>
-                                <span>${ev.published_challenges ?? 0} CH</span>
+                                <span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(enumLabel("status", ev.status))}</span>
+                                <span>${translate("{value} CH", { value: ev.published_challenges ?? 0 })}</span>
                                 <span>&middot;</span>
-                                <span>${ev.total_solves ?? 0} SOLVES</span>
+                                <span>${translate("{value} SOLVES", { value: ev.total_solves ?? 0 })}</span>
                               </div>
                             </div>
                             <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
-                              <button class="btn btn-sm" data-ev-edit="${ev.id}">Edit</button>
+                              <button class="btn btn-sm" data-ev-edit="${ev.id}">${translate("Edit")}</button>
                               ${
                                 ev.status !== "live"
-                                  ? `<button class="btn btn-sm btn-success" data-ev-live="${ev.id}">Go Live</button>`
+                                  ? `<button class="btn btn-sm btn-success" data-ev-live="${ev.id}">${translate("Go Live")}</button>`
                                   : ""
                               }
                               ${
                                 ev.status !== "ended"
-                                  ? `<button class="btn btn-sm btn-danger" data-ev-end="${ev.id}">End</button>`
+                                  ? `<button class="btn btn-sm btn-danger" data-ev-end="${ev.id}">${translate("End")}</button>`
                                   : ""
                               }
                             </div>
@@ -3571,19 +3567,17 @@ function renderOrganizerView() {
         </div>
 
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.65rem;">LAB CONSOLE</div>
+          <div class="micro-label" style="margin-bottom:0.65rem;">${translate("LAB CONSOLE")}</div>
           <div class="console-box">
-            <div>&gt; status --engine flagforge_ctf</div>
-            <div class="console-line-ok">[+] sqlx runtime: READY</div>
-            <div class="console-line-ok">[+] challenge_secret isolation: ENFORCED (ADMIN-ONLY)</div>
-            <div class="console-line-amber">[+] tracked secrets: ${state.secrets.length} &middot; active events: ${
-      state.events.filter((e) => e.status === "live").length
-    }</div>
+            <div>${translate("> status --engine flagforge_ctf")}</div>
+            <div class="console-line-ok">${translate("[+] sqlx runtime: READY")}</div>
+            <div class="console-line-ok">${translate("[+] challenge_secret isolation: ENFORCED (ADMIN-ONLY)")}</div>
+            <div class="console-line-amber">${translate("[+] tracked secrets: {value} · active events: {value2}", { value: state.secrets.length, value2: state.events.filter((e) => e.status === "live").length })}</div>
             <div>&gt; _</div>
           </div>
           <div class="card-actions" style="margin-top:0.9rem;">
-            <button class="btn btn-primary" id="btn-seed-demo">Create Practice Event (6 Challenges)</button>
-            <button class="btn" id="btn-view-secrets">Inspect Secret Flags (${state.secrets.length})</button>
+            <button class="btn btn-primary" id="btn-seed-demo">${translate("Create Practice Event (6 Challenges)")}</button>
+            <button class="btn" id="btn-view-secrets">${translate("Inspect Secret Flags ({value})", { value: state.secrets.length })}</button>
           </div>
         </div>
       </div>
@@ -3591,62 +3585,62 @@ function renderOrganizerView() {
   } else if (state.orgTab === "create-event") {
     bodyHtml = `
       <div class="hud-panel" style="max-width:740px;">
-        <div class="micro-label" style="margin-bottom:0.75rem;">AUTHOR NEW CTF EVENT</div>
+        <div class="micro-label" style="margin-bottom:0.75rem;">${translate("AUTHOR NEW CTF EVENT")}</div>
         <form id="org-event-form" class="form-grid">
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ev-title">Event Title</label>
-              <input id="ev-title" required minlength="3" maxlength="140" placeholder="Winter Cyber Cup 2026" />
+              <label for="ev-title">${translate("Event Title")}</label>
+              <input id="ev-title" required minlength="3" maxlength="140" placeholder="${escapeHtml(translate("Winter Cyber Cup 2026"))}" />
             </div>
             <div class="field-group">
-              <label for="ev-slug">Slug</label>
+              <label for="ev-slug">${translate("Slug")}</label>
               <input id="ev-slug" required minlength="2" maxlength="80" class="mono" placeholder="winter-cyber-cup-2026" />
             </div>
           </div>
           <div class="field-group">
-            <label for="ev-summary">Summary</label>
-            <input id="ev-summary" required minlength="3" maxlength="280" placeholder="48-hour Jeopardy CTF for security squads." />
+            <label for="ev-summary">${translate("Summary")}</label>
+            <input id="ev-summary" required minlength="3" maxlength="280" placeholder="${escapeHtml(translate("48-hour Jeopardy CTF for security squads."))}" />
           </div>
           <div class="field-group">
-            <label for="ev-desc">Directives / Rules</label>
-            <textarea id="ev-desc" required minlength="3" placeholder="Flag format: FLAG{...}."></textarea>
+            <label for="ev-desc">${translate("Directives / Rules")}</label>
+            <textarea id="ev-desc" required minlength="3" placeholder="${escapeHtml(translate("Flag format: FLAG{...}."))}"></textarea>
           </div>
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ev-starts">Starts At</label>
+              <label for="ev-starts">${translate("Starts At")}</label>
               <input id="ev-starts" required value="2026-12-01 12:00 UTC" />
             </div>
             <div class="field-group">
-              <label for="ev-ends">Ends At</label>
+              <label for="ev-ends">${translate("Ends At")}</label>
               <input id="ev-ends" required value="2026-12-31 23:59 UTC" />
             </div>
           </div>
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ev-status">Status</label>
+              <label for="ev-status">${translate("Status")}</label>
               <select id="ev-status">
                 ${EVENT_STATUSES.map(
-                  (st) => `<option value="${st}" ${st === "live" ? "selected" : ""}>${st.toUpperCase()}</option>`
+                  (st) => `<option value="${st}" ${st === "live" ? "selected" : ""}>${escapeHtml(enumLabel("status", st))}</option>`
                 ).join("")}
               </select>
             </div>
             <div class="field-group">
-              <label for="ev-max-team">Max Squad Size</label>
+              <label for="ev-max-team">${translate("Max Squad Size")}</label>
               <input id="ev-max-team" type="number" min="1" max="32" value="4" required />
             </div>
           </div>
-          <button type="submit" class="btn btn-primary">Deploy Event</button>
+          <button type="submit" class="btn btn-primary">${translate("Deploy Event")}</button>
         </form>
       </div>
     `;
   } else if (state.orgTab === "create-challenge") {
     bodyHtml = `
       <div class="hud-panel" style="max-width:780px;">
-        <div class="micro-label" style="margin-bottom:0.75rem;">AUTHOR CUSTOM TARGET + SECRET FLAG</div>
+        <div class="micro-label" style="margin-bottom:0.75rem;">${translate("AUTHOR CUSTOM TARGET + SECRET FLAG")}</div>
         <form id="org-challenge-form" class="form-grid">
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ch-event">Event</label>
+              <label for="ch-event">${translate("Event")}</label>
               <select id="ch-event" required>
                 ${state.events
                   .map(
@@ -3659,77 +3653,77 @@ function renderOrganizerView() {
               </select>
             </div>
             <div class="field-group">
-              <label for="ch-title">Target Title</label>
-              <input id="ch-title" required minlength="2" maxlength="140" placeholder="Cookie Jar Overflow" />
+              <label for="ch-title">${translate("Target Title")}</label>
+              <input id="ch-title" required minlength="2" maxlength="140" placeholder="${escapeHtml(translate("Cookie Jar Overflow"))}" />
             </div>
           </div>
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ch-category">Domain</label>
+              <label for="ch-category">${translate("Domain")}</label>
               <select id="ch-category">
-                ${CATEGORIES.map((c) => `<option value="${c}">${c.toUpperCase()}</option>`).join("")}
+                ${CATEGORIES.map((c) => `<option value="${c}">${escapeHtml(enumLabel("category", c))}</option>`).join("")}
               </select>
             </div>
             <div class="field-group">
-              <label for="ch-difficulty">Difficulty</label>
+              <label for="ch-difficulty">${translate("Difficulty")}</label>
               <select id="ch-difficulty">
-                ${DIFFICULTIES.map((d) => `<option value="${d}">${d.toUpperCase()}</option>`).join("")}
+                ${DIFFICULTIES.map((d) => `<option value="${d}">${escapeHtml(enumLabel("difficulty", d))}</option>`).join("")}
               </select>
             </div>
             <div class="field-group">
-              <label for="ch-points">Points</label>
+              <label for="ch-points">${translate("Points")}</label>
               <input id="ch-points" type="number" min="10" max="5000" value="250" required />
             </div>
           </div>
           <div class="field-group">
-            <label for="ch-prompt">Mission Prompt (supports inline \`code\`)</label>
-            <textarea id="ch-prompt" required minlength="5" placeholder="Describe the vulnerability, target, and objective..."></textarea>
+            <label for="ch-prompt">${translate("Mission Prompt (supports inline \\`code\\`)")}</label>
+            <textarea id="ch-prompt" required minlength="5" placeholder="${escapeHtml(translate("Describe the vulnerability, target, and objective..."))}"></textarea>
           </div>
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ch-conn">Connection Info (optional)</label>
+              <label for="ch-conn">${translate("Connection Info (optional)")}</label>
               <input id="ch-conn" class="mono" placeholder="nc challenge.local 31337" />
             </div>
             <div class="field-group">
-              <label for="ch-author">Author Callsign</label>
+              <label for="ch-author">${translate("Author Callsign")}</label>
               <input id="ch-author" required value="${escapeHtml(defaultHandle())}" />
             </div>
           </div>
           <div class="form-row-2">
             <div class="field-group">
-              <label for="ch-flag">Secret Flag (Admin-Only ChallengeSecret)</label>
+              <label for="ch-flag">${translate("Secret Flag (Admin-Only ChallengeSecret)")}</label>
               <input id="ch-flag" required minlength="4" class="mono" placeholder="FLAG{custom_secret_flag}" />
             </div>
             <div class="field-group">
-              <label for="ch-status">Status</label>
+              <label for="ch-status">${translate("Status")}</label>
               <select id="ch-status">
-                <option value="published" selected>PUBLISHED</option>
-                <option value="draft">DRAFT</option>
+                <option value="published" selected>${translate("PUBLISHED")}</option>
+                <option value="draft">${translate("DRAFT")}</option>
               </select>
             </div>
           </div>
           <div class="field-group">
-            <label for="ch-hint">Optional First Hint</label>
-            <input id="ch-hint" placeholder="Optional intel hint..." />
+            <label for="ch-hint">${translate("Optional First Hint")}</label>
+            <input id="ch-hint" placeholder="${escapeHtml(translate("Optional intel hint..."))}" />
           </div>
           <div class="field-group">
-            <label for="ch-files-input">Challenge Files / Artifacts (optional, multiple files up to 25 MiB each)</label>
+            <label for="ch-files-input">${translate("Challenge Files / Artifacts (optional, multiple files up to 25 MiB each)")}</label>
             <div id="ch-files-dropzone" class="dropzone" role="button" tabindex="0">
-              <div class="mono small" style="color:var(--amber-bright);">DROP FILES HERE OR CLICK TO BROWSE</div>
+              <div class="mono small" style="color:var(--amber-bright);">${translate("DROP FILES HERE OR CLICK TO BROWSE")}</div>
               <div class="small text-muted" style="margin-top:0.2rem;">
-                Supports binaries (.elf, .exe, .bin), captures (.pcap, .pcapng), archives (.zip, .tar.gz), source code, images, logs, etc.
+                ${translate("Supports binaries (.elf, .exe, .bin), captures (.pcap, .pcapng), archives (.zip, .tar.gz), source code, images, logs, etc.")}
               </div>
               <input id="ch-files-input" type="file" multiple />
             </div>
             <div id="ch-queued-files" class="queued-files"></div>
           </div>
           <div class="field-group">
-            <label for="ch-files-desc">Optional Artifact Note (applied to uploaded files)</label>
-            <input id="ch-files-desc" maxlength="240" placeholder="e.g. Stripped x86-64 ELF binary &amp; libc bundle" />
+            <label for="ch-files-desc">${translate("Optional Artifact Note (applied to uploaded files)")}</label>
+            <input id="ch-files-desc" maxlength="240" placeholder="${escapeHtml(translate("e.g. Stripped x86-64 ELF binary & libc bundle"))}" />
           </div>
           <button type="submit" class="btn btn-primary" ${
             state.events.length === 0 ? "disabled" : ""
-          }>Deploy Target</button>
+          }>${translate("Deploy Target")}</button>
         </form>
       </div>
     `;
@@ -3739,20 +3733,20 @@ function renderOrganizerView() {
         <table>
           <thead>
             <tr>
-              <th>Target</th>
-              <th>Operation</th>
-              <th>Domain</th>
-              <th>Points</th>
-              <th>Files</th>
-              <th>Status</th>
-              <th>Solves</th>
-              <th>Controls</th>
+              <th>${translate("Target")}</th>
+              <th>${translate("Operation")}</th>
+              <th>${translate("Domain")}</th>
+              <th>${translate("Points")}</th>
+              <th>${translate("Files")}</th>
+              <th>${translate("Status")}</th>
+              <th>${translate("Solves")}</th>
+              <th>${translate("Controls")}</th>
             </tr>
           </thead>
           <tbody>
             ${
               state.challenges.length === 0
-                ? `<tr><td colspan="8" class="text-muted">No targets authored yet.</td></tr>`
+                ? `<tr><td colspan="8" class="text-muted">${translate("No targets authored yet.")}</td></tr>`
                 : state.challenges
                     .map((ch) => {
                       const ev = state.events.find((e) => e.id === ch.event_id);
@@ -3762,33 +3756,33 @@ function renderOrganizerView() {
                         <tr>
                           <td><strong>${escapeHtml(ch.title)}</strong></td>
                           <td class="small text-muted">${escapeHtml(ev?.title || `#${ch.event_id}`)}</td>
-                          <td><span class="badge badge-category">${escapeHtml(ch.category)}</span></td>
-                          <td class="points-tag">${ch.points}</td>
+                          <td><span class="badge badge-category">${escapeHtml(enumLabel("category", ch.category))}</span></td>
+                          <td class="points-tag">${formatNumber(ch.points)}</td>
                           <td class="mono">${
                             fileCount > 0
                               ? `<span class="badge badge-file">${fileCount}</span>`
                               : `<span class="text-muted">0</span>`
                           }</td>
                           <td><span class="badge badge-${escapeHtml(ch.status)}">${escapeHtml(
-                        ch.status
+                        enumLabel("status", ch.status)
                       )}</span></td>
                           <td class="mono">${ch.solve_count ?? 0}</td>
                           <td>
                             <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                               ${
                                 ch.status !== "published"
-                                  ? `<button class="btn btn-sm btn-success" data-ch-publish="${ch.id}">Publish</button>`
-                                  : `<button class="btn btn-sm" data-ch-archive="${ch.id}">Archive</button>`
+                                  ? `<button class="btn btn-sm btn-success" data-ch-publish="${ch.id}">${translate("Publish")}</button>`
+                                  : `<button class="btn btn-sm" data-ch-archive="${ch.id}">${translate("Archive")}</button>`
                               }
-                              <button class="btn btn-sm" data-ch-edit="${ch.id}">Edit</button>
-                              <button class="btn btn-sm" data-ch-manage-files="${ch.id}">Files (${fileCount})</button>
-                              <button class="btn btn-sm" data-ch-add-hint="${ch.id}">+ Hint</button>
+                              <button class="btn btn-sm" data-ch-edit="${ch.id}">${translate("Edit")}</button>
+                              <button class="btn btn-sm" data-ch-manage-files="${ch.id}">${translate("Files ({fileCount})", { fileCount: fileCount })}</button>
+                              <button class="btn btn-sm" data-ch-add-hint="${ch.id}">${translate("+ Hint")}</button>
                               <button class="btn btn-sm" data-ch-edit-flag="${ch.id}" data-secret-id="${
                         secret?.id ?? ""
-                      }">Flag</button>
+                      }">${translate("Flag")}</button>
                               <button class="btn btn-sm btn-danger" data-ch-delete="${ch.id}" data-ch-title="${escapeHtml(
                         ch.title
-                      )}">Del</button>
+                      )}">${translate("Del")}</button>
                             </div>
                           </td>
                         </tr>
@@ -3804,11 +3798,11 @@ function renderOrganizerView() {
     bodyHtml = `
       <div class="grid-2" style="margin-bottom:1.5rem;">
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.65rem;">BROADCAST ANNOUNCEMENT</div>
+          <div class="micro-label" style="margin-bottom:0.65rem;">${translate("BROADCAST ANNOUNCEMENT")}</div>
           <form id="org-announcement-form" class="form-grid">
             <div class="form-row-2">
               <div class="field-group">
-                <label for="ann-event">Operation</label>
+                <label for="ann-event">${translate("Operation")}</label>
                 <select id="ann-event" required>
                   ${state.events
                     .map(
@@ -3821,28 +3815,28 @@ function renderOrganizerView() {
                 </select>
               </div>
               <div class="field-group">
-                <label for="ann-title">Title</label>
-                <input id="ann-title" required minlength="3" maxlength="140" placeholder="Wave 2 unlocked" />
+                <label for="ann-title">${translate("Title")}</label>
+                <input id="ann-title" required minlength="3" maxlength="140" placeholder="${escapeHtml(translate("Wave 2 unlocked"))}" />
               </div>
             </div>
             <div class="field-group">
-              <label for="ann-body">Transmission</label>
+              <label for="ann-body">${translate("Transmission")}</label>
               <textarea id="ann-body" required minlength="3"></textarea>
             </div>
             <label class="checkbox-pill">
-              <input id="ann-pinned" type="checkbox" checked /> PIN TRANSMISSION
+              <input id="ann-pinned" type="checkbox" checked /> ${translate("PIN TRANSMISSION")}
             </label>
             <button type="submit" class="btn btn-primary" ${
               state.events.length === 0 ? "disabled" : ""
-            }>Broadcast</button>
+            }>${translate("Broadcast")}</button>
           </form>
         </div>
 
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.65rem;">ACTIVE TRANSMISSIONS (${state.announcements.length})</div>
+          <div class="micro-label" style="margin-bottom:0.65rem;">${translate("ACTIVE TRANSMISSIONS ({value})", { value: state.announcements.length })}</div>
           ${
             state.announcements.length === 0
-              ? `<p class="text-muted small">No transmissions logged.</p>`
+              ? `<p class="text-muted small">${translate("No transmissions logged.")}</p>`
               : `<div class="announcement-list">
                   ${state.announcements
                     .map((ann) => {
@@ -3854,7 +3848,7 @@ function renderOrganizerView() {
                               <strong>${escapeHtml(ann.title)}</strong>
                               <div class="small text-muted">${escapeHtml(ev?.title || `#${ann.event_id}`)}</div>
                             </div>
-                            <button class="btn btn-sm btn-danger" data-del-ann="${ann.id}">Delete</button>
+                            <button class="btn btn-sm btn-danger" data-del-ann="${ann.id}">${translate("Delete")}</button>
                           </div>
                         </div>
                       `;
@@ -3866,21 +3860,21 @@ function renderOrganizerView() {
       </div>
 
       <div class="section-header">
-        <h2>CAPTURE AUDIT LOG (${state.solves.length})</h2>
+        <h2>${translate("CAPTURE AUDIT LOG ({value})", { value: state.solves.length })}</h2>
       </div>
       ${
         state.solves.length === 0
-          ? `<div class="empty-state">No solves recorded yet.</div>`
+          ? `<div class="empty-state">${translate("No solves recorded yet.")}</div>`
           : `<div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>ID</th>
-                    <th>Squad</th>
-                    <th>Target</th>
-                    <th>Operator</th>
-                    <th>Points</th>
-                    <th>Control</th>
+                    <th>${translate("Squad")}</th>
+                    <th>${translate("Target")}</th>
+                    <th>${translate("Operator")}</th>
+                    <th>${translate("Points")}</th>
+                    <th>${translate("Control")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3894,8 +3888,8 @@ function renderOrganizerView() {
                           <td>${team ? `[${escapeHtml(team.tag)}] ${escapeHtml(team.name)}` : `#${s.team_id}`}</td>
                           <td>${escapeHtml(ch?.title || `#${s.challenge_id}`)}</td>
                           <td class="mono">${escapeHtml(s.solver_handle)}</td>
-                          <td class="points-tag">${s.awarded_points}</td>
-                          <td><button class="btn btn-sm btn-danger" data-revoke-solve="${s.id}">Revoke</button></td>
+                          <td class="points-tag">${formatNumber(s.awarded_points)}</td>
+                          <td><button class="btn btn-sm btn-danger" data-revoke-solve="${s.id}">${translate("Revoke")}</button></td>
                         </tr>
                       `;
                     })
@@ -3910,12 +3904,12 @@ function renderOrganizerView() {
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">FLAGFORGE // LAB STUDIO</h1>
-        <div class="view-subtitle">ISOLATED &middot; ADMIN-CONTROLLED &middot; CHALLENGE AUTHORING</div>
+        <h1 class="view-title">${translate("FLAGFORGE // LAB STUDIO")}</h1>
+        <div class="view-subtitle">${translate("ISOLATED · ADMIN-CONTROLLED · CHALLENGE AUTHORING")}</div>
       </div>
       <div class="card-actions" style="margin:0; padding:0;">
-        <button class="btn btn-sm btn-primary" id="btn-seed-demo-top">Create Practice Event</button>
-        <button class="btn btn-sm" id="btn-view-secrets-top">Secret Vault (${state.secrets.length})</button>
+        <button class="btn btn-sm btn-primary" id="btn-seed-demo-top">${translate("Create Practice Event")}</button>
+        <button class="btn btn-sm" id="btn-view-secrets-top">${translate("Secret Vault ({value})", { value: state.secrets.length })}</button>
       </div>
     </div>
 
@@ -3955,7 +3949,7 @@ function renderOrganizerView() {
         ? "global"
         : state.events.find((e) => e.id === adminEventId)?.slug || `event-${adminEventId}`;
     exportIntegrityJson(integrity, scopeName);
-    showToast("Integrity audit report exported.", "success");
+    showToast(translate("Integrity audit report exported."), "success");
   });
   container.querySelectorAll("[data-open-dossier]").forEach((btn) => {
     btn.addEventListener("click", () => openSquadDossierModal(Number(btn.dataset.openDossier)));
@@ -4020,10 +4014,10 @@ function renderOrganizerView() {
           send_verification_email: false,
         },
       });
-      showToast("Operator account provisioned.", "success");
+      showToast(translate("Operator account provisioned."), "success");
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not create operator"), "error");
+      showToast(apiErrorMessage(error, translate("Could not create operator")), "error");
     }
   });
 
@@ -4033,10 +4027,10 @@ function renderOrganizerView() {
       const email_verified = btn.dataset.nextVerified === "1";
       try {
         await updateBuiltinAuthUser(client, { path: { id }, body: { email_verified } });
-        showToast(email_verified ? "Operator email marked VERIFIED." : "Operator marked UNVERIFIED.", "success");
+        showToast(email_verified ? translate("Operator email marked VERIFIED.") : translate("Operator marked UNVERIFIED."), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not update verification status"), "error");
+        showToast(apiErrorMessage(error, translate("Could not update verification status")), "error");
       }
     });
   });
@@ -4046,9 +4040,9 @@ function renderOrganizerView() {
       const id = Number(btn.dataset.adminResendVerify);
       try {
         await resendBuiltinAuthUserVerification(client, { path: { id } });
-        showToast("Verification email re-dispatched.", "success");
+        showToast(translate("Verification email re-dispatched."), "success");
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not resend verification"), "error");
+        showToast(apiErrorMessage(error, translate("Could not resend verification")), "error");
       }
     });
   });
@@ -4059,10 +4053,10 @@ function renderOrganizerView() {
       const role = btn.dataset.nextRole;
       try {
         await updateBuiltinAuthUser(client, { path: { id }, body: { role } });
-        showToast(`Operator #${id} role updated to ${role.toUpperCase()}.`, "success");
+        showToast(translate("Operator #{id} role updated to {value}.", { id: id, value: enumLabel("role", role) }), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not change role"), "error");
+        showToast(apiErrorMessage(error, translate("Could not change role")), "error");
       }
     });
   });
@@ -4072,17 +4066,17 @@ function renderOrganizerView() {
       const id = Number(btn.dataset.adminDeleteUser);
       const email = btn.dataset.userEmail || `#${id}`;
       const ok = await confirmAction({
-        title: "DELETE OPERATOR ACCOUNT",
-        message: `Permanently delete operator "${email}"? This action cannot be undone.`,
-        confirmLabel: "Delete Operator",
+        title: translate("DELETE OPERATOR ACCOUNT"),
+        message: translate("Permanently delete operator \"{email}\"? This action cannot be undone.", { email: email }),
+        confirmLabel: translate("Delete Operator"),
       });
       if (!ok) return;
       try {
         await deleteBuiltinAuthUser(client, { path: { id } });
-        showToast(`Operator "${email}" deleted.`, "info");
+        showToast(translate("Operator \"{email}\" deleted.", { email: email }), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not delete operator"), "error");
+        showToast(apiErrorMessage(error, translate("Could not delete operator")), "error");
       }
     });
   });
@@ -4111,7 +4105,7 @@ function renderOrganizerView() {
   });
 
   container.querySelectorAll("[data-admin-copy-invite]").forEach((btn) => {
-    btn.addEventListener("click", () => copyText(btn.dataset.adminCopyInvite, "Invite key copied."));
+    btn.addEventListener("click", () => copyText(btn.dataset.adminCopyInvite, translate("Invite key copied.")));
   });
 
   container.querySelectorAll("[data-admin-rotate-invite]").forEach((btn) => {
@@ -4125,10 +4119,10 @@ function renderOrganizerView() {
           path: { id },
           body: { team_id: teamId, captain_user_id: captainId, code },
         });
-        showToast(`Invite key rotated: ${code}`, "success");
+        showToast(translate("Invite key rotated: {code}", { code: code }), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not rotate invite key"), "error");
+        showToast(apiErrorMessage(error, translate("Could not rotate invite key")), "error");
       }
     });
   });
@@ -4137,17 +4131,17 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       const memberId = Number(btn.dataset.adminKickMember);
       const ok = await confirmAction({
-        title: "REMOVE ROSTER OPERATOR",
-        message: "Remove this operator from the squad roster?",
-        confirmLabel: "Remove Operator",
+        title: translate("REMOVE ROSTER OPERATOR"),
+        message: translate("Remove this operator from the squad roster?"),
+        confirmLabel: translate("Remove Operator"),
       });
       if (!ok) return;
       try {
         await deleteTeamMember(client, { path: { id: memberId } });
-        showToast("Operator removed from squad.", "info");
+        showToast(translate("Operator removed from squad."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not remove member"), "error");
+        showToast(apiErrorMessage(error, translate("Could not remove member")), "error");
       }
     });
   });
@@ -4156,17 +4150,17 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       const regId = Number(btn.dataset.adminDelReg);
       const ok = await confirmAction({
-        title: "REMOVE EVENT REGISTRATION",
-        message: "Remove this squad's registration from the operation?",
-        confirmLabel: "Remove Registration",
+        title: translate("REMOVE EVENT REGISTRATION"),
+        message: translate("Remove this squad's registration from the operation?"),
+        confirmLabel: translate("Remove Registration"),
       });
       if (!ok) return;
       try {
         await deleteEventRegistration(client, { path: { id: regId } });
-        showToast("Event registration removed.", "info");
+        showToast(translate("Event registration removed."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not remove registration"), "error");
+        showToast(apiErrorMessage(error, translate("Could not remove registration")), "error");
       }
     });
   });
@@ -4175,17 +4169,17 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       const teamId = Number(btn.dataset.adminDisbandTeam);
       const ok = await confirmAction({
-        title: "DISBAND SQUAD",
-        message: "Disband this squad and permanently remove its registrations and solves?",
-        confirmLabel: "Disband Squad",
+        title: translate("DISBAND SQUAD"),
+        message: translate("Disband this squad and permanently remove its registrations and solves?"),
+        confirmLabel: translate("Disband Squad"),
       });
       if (!ok) return;
       try {
         await deleteTeam(client, { path: { id: teamId } });
-        showToast("Squad disbanded by admin.", "info");
+        showToast(translate("Squad disbanded by admin."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not disband squad"), "error");
+        showToast(apiErrorMessage(error, translate("Could not disband squad")), "error");
       }
     });
   });
@@ -4219,11 +4213,11 @@ function renderOrganizerView() {
           max_team_size: Number(container.querySelector("#ev-max-team").value),
         },
       });
-      showToast("Operation deployed.", "success");
+      showToast(translate("Operation deployed."), "success");
       state.orgTab = "overview";
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not create event"), "error");
+      showToast(apiErrorMessage(error, translate("Could not create event")), "error");
     }
   });
 
@@ -4240,7 +4234,7 @@ function renderOrganizerView() {
           <span class="member-chip">
             <span class="badge badge-file">${escapeHtml(fileKindBadge(f.name, f.type))}</span>
             ${escapeHtml(f.name)} (${escapeHtml(formatBytes(f.size))})
-            <button type="button" class="chip-remove" data-remove-queued="${idx}" title="Remove">&times;</button>
+            <button type="button" class="chip-remove" data-remove-queued="${idx}" title="${escapeHtml(translate("Remove"))}">&times;</button>
           </span>
         `
       )
@@ -4256,7 +4250,7 @@ function renderOrganizerView() {
   const enqueueFiles = (list) => {
     for (const file of Array.from(list || [])) {
       if (file.size > MAX_CHALLENGE_FILE_BYTES) {
-        showToast(`"${file.name}" exceeds 25 MiB limit.`, "error");
+        showToast(translate("\"{name}\" exceeds 25 MiB limit.", { name: file.name }), "error");
         continue;
       }
       queuedNewTargetFiles.push(file);
@@ -4320,14 +4314,14 @@ function renderOrganizerView() {
           body: {
             challenge_id: created.id,
             flag_value: flagValue,
-            solution_notes: "Authored in Lab Studio",
+            solution_notes: translate("Authored in Lab Studio"),
           },
         });
         if (hintText) {
           await createChallengeHint(client, {
             body: {
               challenge_id: created.id,
-              title: "Operator Intel",
+              title: translate("Operator Intel"),
               body: hintText,
               sort_order: 1,
             },
@@ -4343,14 +4337,14 @@ function renderOrganizerView() {
       }
       showToast(
         uploadedCount > 0
-          ? `Target "${title}" deployed with secret flag + ${uploadedCount} attached file(s).`
-          : `Target "${title}" deployed with isolated secret flag.`,
+          ? translate("Target \"{title}\" deployed with secret flag + {uploadedCount} attached file(s).", { title: title, uploadedCount: uploadedCount })
+          : translate("Target \"{title}\" deployed with isolated secret flag.", { title: title }),
         "success"
       );
       state.orgTab = "challenges";
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not create challenge"), "error");
+      showToast(apiErrorMessage(error, translate("Could not create challenge")), "error");
     }
   });
 
@@ -4365,10 +4359,10 @@ function renderOrganizerView() {
           pinned: container.querySelector("#ann-pinned").checked,
         },
       });
-      showToast("Transmission broadcasted.", "success");
+      showToast(translate("Transmission broadcasted."), "success");
       await refreshAllData();
     } catch (error) {
-      showToast(apiErrorMessage(error, "Could not publish announcement"), "error");
+      showToast(apiErrorMessage(error, translate("Could not publish announcement")), "error");
     }
   });
 
@@ -4380,10 +4374,10 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       try {
         await GoLiveEvent(client, { path: { id: Number(btn.dataset.evLive) } });
-        showToast("Operation is now LIVE.", "success");
+        showToast(translate("Operation is now LIVE."), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not start operation"), "error");
+        showToast(apiErrorMessage(error, translate("Could not start operation")), "error");
       }
     });
   });
@@ -4392,10 +4386,10 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       try {
         await EndEventEvent(client, { path: { id: Number(btn.dataset.evEnd) } });
-        showToast("Operation ended.", "info");
+        showToast(translate("Operation ended."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not end operation"), "error");
+        showToast(apiErrorMessage(error, translate("Could not end operation")), "error");
       }
     });
   });
@@ -4404,10 +4398,10 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       try {
         await PublishChallenge(client, { path: { id: Number(btn.dataset.chPublish) } });
-        showToast("Target published.", "success");
+        showToast(translate("Target published."), "success");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not publish target"), "error");
+        showToast(apiErrorMessage(error, translate("Could not publish target")), "error");
       }
     });
   });
@@ -4416,10 +4410,10 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       try {
         await ArchiveChallenge(client, { path: { id: Number(btn.dataset.chArchive) } });
-        showToast("Target archived.", "info");
+        showToast(translate("Target archived."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not archive target"), "error");
+        showToast(apiErrorMessage(error, translate("Could not archive target")), "error");
       }
     });
   });
@@ -4447,17 +4441,17 @@ function renderOrganizerView() {
       const id = Number(btn.dataset.chDelete);
       const title = btn.dataset.chTitle || `#${id}`;
       const ok = await confirmAction({
-        title: "DELETE TARGET",
-        message: `Permanently delete target "${title}" along with its secrets, hints, files, and solves?`,
-        confirmLabel: "Delete Target",
+        title: translate("DELETE TARGET"),
+        message: translate("Permanently delete target \"{title}\" along with its secrets, hints, files, and solves?", { title: title }),
+        confirmLabel: translate("Delete Target"),
       });
       if (!ok) return;
       try {
         await deleteChallenge(client, { path: { id } });
-        showToast(`Target "${title}" deleted.`, "info");
+        showToast(translate("Target \"{title}\" deleted.", { title: title }), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not delete target"), "error");
+        showToast(apiErrorMessage(error, translate("Could not delete target")), "error");
       }
     });
   });
@@ -4466,10 +4460,10 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       try {
         await deleteAnnouncement(client, { path: { id: Number(btn.dataset.delAnn) } });
-        showToast("Transmission deleted.", "info");
+        showToast(translate("Transmission deleted."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not delete transmission"), "error");
+        showToast(apiErrorMessage(error, translate("Could not delete transmission")), "error");
       }
     });
   });
@@ -4478,17 +4472,17 @@ function renderOrganizerView() {
     btn.addEventListener("click", async () => {
       const solveId = Number(btn.dataset.revokeSolve);
       const ok = await confirmAction({
-        title: "REVOKE VERIFIED CAPTURE",
-        message: "Revoke this solve? Atomic team and challenge counters will decrement automatically.",
-        confirmLabel: "Revoke Solve",
+        title: translate("REVOKE VERIFIED CAPTURE"),
+        message: translate("Revoke this solve? Atomic team and challenge counters will decrement automatically."),
+        confirmLabel: translate("Revoke Solve"),
       });
       if (!ok) return;
       try {
         await deleteSolve(client, { path: { id: solveId } });
-        showToast("Solve revoked and counters decremented.", "info");
+        showToast(translate("Solve revoked and counters decremented."), "info");
         await refreshAllData();
       } catch (error) {
-        showToast(apiErrorMessage(error, "Could not revoke solve"), "error");
+        showToast(apiErrorMessage(error, translate("Could not revoke solve")), "error");
       }
     });
   });
@@ -4497,7 +4491,7 @@ function renderOrganizerView() {
 async function openSquadDossierModal(teamId) {
   const team = state.teams.find((t) => t.id === teamId);
   if (!team) {
-    showToast("Squad record not found.", "error");
+    showToast(translate("Squad record not found."), "error");
     return;
   }
 
@@ -4546,49 +4540,49 @@ async function openSquadDossierModal(teamId) {
   const userById = new Map(state.adminUsers.map((u) => [u.id, u]));
 
   openModal(
-    `SQUAD DOSSIER // [${team.tag}] ${team.name}`,
+    translate("SQUAD DOSSIER // [{tag}] {name}", { tag: team.tag, name: team.name }),
     `
       <div class="card-meta" style="margin-bottom:0.85rem;">
         <span class="badge badge-live">${escapeHtml(team.tag)}</span>
         ${team.country ? `<span class="badge badge-category">${escapeHtml(team.country)}</span>` : ""}
-        <span>CAPTAIN UID #${team.captain_user_id}</span>
+        <span>${translate("CAPTAIN UID #{captainuserid}", { captainuserid: team.captain_user_id })}</span>
         <span>&middot;</span>
-        <span>${members.length} OPERATOR${members.length === 1 ? "" : "S"}</span>
+        <span>${translate("{value} OPERATOR{pluralSuffix}", { value: members.length, pluralSuffix: members.length === 1 ? "" : "S" })}</span>
       </div>
 
       ${team.bio ? `<div class="small text-secondary" style="margin-bottom:0.85rem;">${escapeHtml(team.bio)}</div>` : ""}
 
       <div class="grid-3" style="margin-bottom:1rem;">
         <div class="stat-card">
-          <div class="stat-label">TOTAL SCORE</div>
+          <div class="stat-label">${translate("TOTAL SCORE")}</div>
           <div class="stat-value" style="font-size:1.35rem;">${totalPoints}</div>
-          <div class="stat-sub">VERIFIED PTS</div>
+          <div class="stat-sub">${translate("VERIFIED PTS")}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">CAPTURES</div>
+          <div class="stat-label">${translate("CAPTURES")}</div>
           <div class="stat-value" style="font-size:1.35rem;">${solves.length}</div>
-          <div class="stat-sub">${firstBloodChallengeIds.size} FIRST BLOOD${firstBloodChallengeIds.size === 1 ? "" : "S"}</div>
+          <div class="stat-sub">${translate("FIRST SOLVES: {count}", { count: firstBloodChallengeIds.size })}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">OPERATIONS</div>
+          <div class="stat-label">${translate("OPERATIONS")}</div>
           <div class="stat-value" style="font-size:1.35rem;">${regs.length}</div>
-          <div class="stat-sub">${squadAlerts.length} INTEGRITY FLAG${squadAlerts.length === 1 ? "" : "S"}</div>
+          <div class="stat-sub">${translate("{value} INTEGRITY FLAG{pluralSuffix}", { value: squadAlerts.length, pluralSuffix: squadAlerts.length === 1 ? "" : "S" })}</div>
         </div>
       </div>
 
       <div class="form-grid" style="margin-bottom:1rem;">
-        <div class="micro-label">ROSTER (${members.length})</div>
+        <div class="micro-label">${translate("ROSTER ({value})", { value: members.length })}</div>
         <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
           ${
             members.length === 0
-              ? `<span class="small text-muted mono">No roster records.</span>`
+              ? `<span class="small text-muted mono">${translate("No roster records.")}</span>`
               : members
                   .map((m) => {
                     const u = userById.get(m.user_id);
                     const emailSuffix = isAdmin() && u?.email ? ` · ${escapeHtml(u.email)}` : "";
                     return `<span class="member-chip">
-                      <strong>${escapeHtml(m.handle || `Operator #${m.user_id}`)}</strong>
-                      <span class="text-muted">(${escapeHtml(m.role)} · #${m.user_id}${emailSuffix})</span>
+                      <strong>${escapeHtml(m.handle || translate("Operator #{id}", { id: String(m.user_id) }))}</strong>
+                      <span class="text-muted">(${escapeHtml(enumLabel("role", m.role))} · #${m.user_id}${emailSuffix})</span>
                     </span>`;
                   })
                   .join("")
@@ -4599,13 +4593,13 @@ async function openSquadDossierModal(teamId) {
       ${
         domainTotals.size > 0
           ? `<div class="form-grid" style="margin-bottom:1rem;">
-              <div class="micro-label">DOMAIN BREAKDOWN</div>
+              <div class="micro-label">${translate("DOMAIN BREAKDOWN")}</div>
               <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
                 ${[...domainTotals.entries()]
                   .sort((a, b) => b[1] - a[1])
                   .map(
                     ([cat, pts]) =>
-                      `<span class="badge badge-category">${escapeHtml(cat.toUpperCase())}: ${pts} PTS</span>`
+                      `<span class="badge badge-category">${translate("{value}: {pts} PTS", { value: escapeHtml(enumLabel("category", cat)), pts: pts })}</span>`
                   )
                   .join("")}
               </div>
@@ -4616,13 +4610,13 @@ async function openSquadDossierModal(teamId) {
       ${
         regs.length > 0
           ? `<div class="form-grid" style="margin-bottom:1rem;">
-              <div class="micro-label">REGISTERED OPERATIONS</div>
+              <div class="micro-label">${translate("REGISTERED OPERATIONS")}</div>
               <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
                 ${regs
                   .map((r) => {
                     const ev = state.events.find((e) => e.id === r.event_id);
                     return `<span class="badge badge-${escapeHtml(ev?.status || "draft")}">${escapeHtml(
-                      ev?.title || `Event #${r.event_id}`
+                      ev?.title || translate("Event #{id}", { id: String(r.event_id) })
                     )}</span>`;
                   })
                   .join("")}
@@ -4634,7 +4628,7 @@ async function openSquadDossierModal(teamId) {
       ${
         squadAlerts.length > 0
           ? `<div class="form-grid" style="margin-bottom:1rem;">
-              <div class="micro-label" style="color:var(--danger);">INTEGRITY SIGNALS (${squadAlerts.length})</div>
+              <div class="micro-label" style="color:var(--danger);">${translate("INTEGRITY SIGNALS ({value})", { value: squadAlerts.length })}</div>
               <div class="file-list">
                 ${squadAlerts
                   .map(
@@ -4643,7 +4637,7 @@ async function openSquadDossierModal(teamId) {
                         <div class="file-item-top">
                           <span class="badge badge-${
                             a.severity === "critical" || a.severity === "high" ? "hard" : "medium"
-                          }">${escapeHtml(String(a.severity || "").toUpperCase())} · ${escapeHtml(a.signal)}</span>
+                          }">${escapeHtml(enumLabel("severity", a.severity))} · ${escapeHtml(a.signal)}</span>
                           <span class="mono small text-muted">${escapeHtml(a.time ? formatDate(a.time) : "")}</span>
                         </div>
                         <div class="small text-secondary">${escapeHtml(a.evidence)}</div>
@@ -4657,22 +4651,22 @@ async function openSquadDossierModal(teamId) {
       }
 
       <div class="form-grid">
-        <div class="micro-label">CAPTURE TIMELINE (${solves.length})</div>
+        <div class="micro-label">${translate("CAPTURE TIMELINE ({value})", { value: solves.length })}</div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Target</th>
-                <th>Domain</th>
-                <th>Operator</th>
-                <th>Points</th>
-                <th>Captured</th>
+                <th>${translate("Target")}</th>
+                <th>${translate("Domain")}</th>
+                <th>${translate("Operator")}</th>
+                <th>${translate("Points")}</th>
+                <th>${translate("Captured")}</th>
               </tr>
             </thead>
             <tbody>
               ${
                 solves.length === 0
-                  ? `<tr><td colspan="5" class="text-muted">No verified captures yet.</td></tr>`
+                  ? `<tr><td colspan="5" class="text-muted">${translate("No verified captures yet.")}</td></tr>`
                   : solves
                       .map((s) => {
                         const ch = state.challenges.find((c) => c.id === s.challenge_id);
@@ -4680,11 +4674,11 @@ async function openSquadDossierModal(teamId) {
                         return `
                           <tr class="is-clickable" data-dossier-open-ch="${s.challenge_id}">
                             <td>
-                              <strong>${escapeHtml(ch?.title || `Target #${s.challenge_id}`)}</strong>
-                              ${isFb ? ` <span class="badge badge-solved">1ST BLOOD</span>` : ""}
+                              <strong>${escapeHtml(ch?.title || translate("Target #{id}", { id: String(s.challenge_id) }))}</strong>
+                              ${isFb ? ` <span class="badge badge-solved">${translate("1ST BLOOD")}</span>` : ""}
                             </td>
-                            <td><span class="badge badge-category">${escapeHtml(ch?.category || "misc")}</span></td>
-                            <td class="mono small">${escapeHtml(s.solver_handle || `UID #${s.user_id}`)}</td>
+                            <td><span class="badge badge-category">${escapeHtml(enumLabel("category", ch?.category || "misc"))}</span></td>
+                            <td class="mono small">${escapeHtml(s.solver_handle || translate("UID #{id}", { id: String(s.user_id) }))}</td>
                             <td class="mono" style="color:var(--amber-bright);">+${Number(s.awarded_points || 0)}</td>
                             <td class="mono small text-muted">${escapeHtml(formatDate(s.created_at))}</td>
                           </tr>
@@ -4713,45 +4707,45 @@ async function openSquadDossierModal(teamId) {
 function openEditEventModal(eventId) {
   const ev = state.events.find((e) => e.id === eventId);
   if (!ev) {
-    showToast("Operation not found.", "error");
+    showToast(translate("Operation not found."), "error");
     return;
   }
 
   openModal(
-    `EDIT OPERATION // ${ev.title}`,
+    translate("EDIT OPERATION // {title}", { title: ev.title }),
     `
       <form id="edit-event-form" class="form-grid">
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ev-title">Operation Title</label>
+            <label for="edit-ev-title">${translate("Operation Title")}</label>
             <input id="edit-ev-title" required minlength="3" maxlength="120" value="${escapeHtml(ev.title)}" />
           </div>
           <div class="field-group">
-            <label for="edit-ev-slug">Slug</label>
+            <label for="edit-ev-slug">${translate("Slug")}</label>
             <input id="edit-ev-slug" required minlength="3" maxlength="80" class="mono" value="${escapeHtml(ev.slug)}" />
           </div>
         </div>
         <div class="field-group">
-          <label for="edit-ev-summary">Summary</label>
+          <label for="edit-ev-summary">${translate("Summary")}</label>
           <input id="edit-ev-summary" required minlength="3" maxlength="240" value="${escapeHtml(ev.summary)}" />
         </div>
         <div class="field-group">
-          <label for="edit-ev-desc">Mission Briefing (Markdown-lite supported)</label>
+          <label for="edit-ev-desc">${translate("Mission Briefing (Markdown-lite supported)")}</label>
           <textarea id="edit-ev-desc" required minlength="3" maxlength="4000">${escapeHtml(
             ev.description
           )}</textarea>
         </div>
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ev-status">Status</label>
+            <label for="edit-ev-status">${translate("Status")}</label>
             <select id="edit-ev-status">
               ${EVENT_STATUSES.map(
-                (st) => `<option value="${st}" ${ev.status === st ? "selected" : ""}>${st.toUpperCase()}</option>`
+                (st) => `<option value="${st}" ${ev.status === st ? "selected" : ""}>${escapeHtml(enumLabel("status", st))}</option>`
               ).join("")}
             </select>
           </div>
           <div class="field-group">
-            <label for="edit-ev-max-team">Max Squad Size</label>
+            <label for="edit-ev-max-team">${translate("Max Squad Size")}</label>
             <input id="edit-ev-max-team" type="number" min="1" max="16" required value="${Number(
               ev.max_team_size ?? 4
             )}" />
@@ -4759,17 +4753,17 @@ function openEditEventModal(eventId) {
         </div>
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ev-starts">Starts At</label>
+            <label for="edit-ev-starts">${translate("Starts At")}</label>
             <input id="edit-ev-starts" required class="mono" value="${escapeHtml(ev.starts_at)}" />
           </div>
           <div class="field-group">
-            <label for="edit-ev-ends">Ends At</label>
+            <label for="edit-ev-ends">${translate("Ends At")}</label>
             <input id="edit-ev-ends" required class="mono" value="${escapeHtml(ev.ends_at)}" />
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
-          <button type="button" class="btn" id="btn-cancel-edit-ev">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="btn-save-edit-ev">Save Changes</button>
+          <button type="button" class="btn" id="btn-cancel-edit-ev">${translate("Cancel")}</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-edit-ev">${translate("Save Changes")}</button>
         </div>
       </form>
     `,
@@ -4778,7 +4772,7 @@ function openEditEventModal(eventId) {
       body.querySelector("#edit-event-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const saveBtn = body.querySelector("#btn-save-edit-ev");
-        await withButtonBusy(saveBtn, "Saving...", async () => {
+        await withButtonBusy(saveBtn, translate("Saving…"), async () => {
           try {
             await updateEvent(client, {
               path: { id: eventId },
@@ -4794,10 +4788,10 @@ function openEditEventModal(eventId) {
               },
             });
             closeModal();
-            showToast("Operation updated.", "success");
+            showToast(translate("Operation updated."), "success");
             await refreshAllData();
           } catch (error) {
-            showToast(apiErrorMessage(error, "Could not update operation"), "error");
+            showToast(apiErrorMessage(error, translate("Could not update operation")), "error");
           }
         });
       });
@@ -4808,26 +4802,26 @@ function openEditEventModal(eventId) {
 function openEditChallengeModal(challengeId) {
   const ch = state.challenges.find((c) => c.id === challengeId);
   if (!ch) {
-    showToast("Target record not found.", "error");
+    showToast(translate("Target record not found."), "error");
     return;
   }
 
   openModal(
-    `EDIT TARGET // ${ch.title}`,
+    translate("EDIT TARGET // {title}", { title: ch.title }),
     `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;">
-        <span class="mono small text-muted">ID #${ch.id} &middot; ${ch.solve_count ?? 0} VERIFIED SOLVES</span>
+        <span class="mono small text-muted">${translate("ID #{id} · {value} VERIFIED SOLVES", { id: ch.id, value: ch.solve_count ?? 0 })}</span>
         <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" id="btn-edit-ch-files">Manage Files</button>
-          <button type="button" class="btn btn-sm" id="btn-edit-ch-flag">Secret Flag</button>
-          <button type="button" class="btn btn-sm" id="btn-edit-ch-hint">Add Hint</button>
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-files">${translate("Manage Files")}</button>
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-flag">${translate("Secret Flag")}</button>
+          <button type="button" class="btn btn-sm" id="btn-edit-ch-hint">${translate("Add Hint")}</button>
         </div>
       </div>
 
       <form id="edit-challenge-form" class="form-grid">
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ch-event">Operation</label>
+            <label for="edit-ch-event">${translate("Operation")}</label>
             <select id="edit-ch-event" required>
               ${state.events
                 .map(
@@ -4840,11 +4834,11 @@ function openEditChallengeModal(challengeId) {
             </select>
           </div>
           <div class="field-group">
-            <label for="edit-ch-status">Status</label>
+            <label for="edit-ch-status">${translate("Status")}</label>
             <select id="edit-ch-status" required>
               ${["draft", "published", "archived"]
                 .map(
-                  (st) => `<option value="${st}" ${ch.status === st ? "selected" : ""}>${st.toUpperCase()}</option>`
+                  (st) => `<option value="${st}" ${ch.status === st ? "selected" : ""}>${escapeHtml(enumLabel("status", st))}</option>`
                 )
                 .join("")}
             </select>
@@ -4853,11 +4847,11 @@ function openEditChallengeModal(challengeId) {
 
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ch-title">Target Title</label>
+            <label for="edit-ch-title">${translate("Target Title")}</label>
             <input id="edit-ch-title" required minlength="2" maxlength="120" value="${escapeHtml(ch.title)}" />
           </div>
           <div class="field-group">
-            <label for="edit-ch-slug">Slug</label>
+            <label for="edit-ch-slug">${translate("Slug")}</label>
             <input id="edit-ch-slug" required minlength="2" maxlength="80" class="mono" value="${escapeHtml(
               ch.slug
             )}" />
@@ -4866,23 +4860,23 @@ function openEditChallengeModal(challengeId) {
 
         <div class="form-row-3">
           <div class="field-group">
-            <label for="edit-ch-cat">Domain</label>
+            <label for="edit-ch-cat">${translate("Domain")}</label>
             <select id="edit-ch-cat" required>
               ${CATEGORIES.map(
-                (cat) => `<option value="${cat}" ${ch.category === cat ? "selected" : ""}>${cat.toUpperCase()}</option>`
+                (cat) => `<option value="${cat}" ${ch.category === cat ? "selected" : ""}>${escapeHtml(enumLabel("category", cat))}</option>`
               ).join("")}
             </select>
           </div>
           <div class="field-group">
-            <label for="edit-ch-diff">Difficulty</label>
+            <label for="edit-ch-diff">${translate("Difficulty")}</label>
             <select id="edit-ch-diff" required>
               ${DIFFICULTIES.map(
-                (d) => `<option value="${d}" ${ch.difficulty === d ? "selected" : ""}>${d.toUpperCase()}</option>`
+                (d) => `<option value="${d}" ${ch.difficulty === d ? "selected" : ""}>${escapeHtml(enumLabel("difficulty", d))}</option>`
               ).join("")}
             </select>
           </div>
           <div class="field-group">
-            <label for="edit-ch-pts">Points</label>
+            <label for="edit-ch-pts">${translate("Points")}</label>
             <input id="edit-ch-pts" type="number" min="10" max="5000" step="10" required value="${Number(
               ch.points ?? 100
             )}" />
@@ -4890,7 +4884,7 @@ function openEditChallengeModal(challengeId) {
         </div>
 
         <div class="field-group">
-          <label for="edit-ch-prompt">Mission Prompt (Markdown-lite &amp; fenced code blocks supported)</label>
+          <label for="edit-ch-prompt">${translate("Mission Prompt (Markdown-lite & fenced code blocks supported)")}</label>
           <textarea id="edit-ch-prompt" required minlength="5" maxlength="8000" rows="6">${escapeHtml(
             ch.prompt
           )}</textarea>
@@ -4898,13 +4892,13 @@ function openEditChallengeModal(challengeId) {
 
         <div class="form-row-2">
           <div class="field-group">
-            <label for="edit-ch-conn">Connection / Command Info (optional)</label>
+            <label for="edit-ch-conn">${translate("Connection / Command Info (optional)")}</label>
             <input id="edit-ch-conn" maxlength="240" class="mono" value="${escapeHtml(
               ch.connection_info || ""
             )}" placeholder="nc host 31337" />
           </div>
           <div class="field-group">
-            <label for="edit-ch-author">Author Handle</label>
+            <label for="edit-ch-author">${translate("Author Handle")}</label>
             <input id="edit-ch-author" required minlength="2" maxlength="40" value="${escapeHtml(
               ch.author_handle || "ops_lead"
             )}" />
@@ -4912,17 +4906,17 @@ function openEditChallengeModal(challengeId) {
         </div>
 
         <div class="field-group">
-          <label for="edit-ch-attach">Legacy External Attachment URL (optional)</label>
+          <label for="edit-ch-attach">${translate("Legacy External Attachment URL (optional)")}</label>
           <input id="edit-ch-attach" maxlength="500" value="${escapeHtml(
             ch.attachment_url || ""
           )}" placeholder="https://..." />
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-edit-ch">Delete Target</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-delete-edit-ch">${translate("Delete Target")}</button>
           <div style="display:flex; gap:0.5rem;">
-            <button type="button" class="btn" id="btn-cancel-edit-ch">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-save-edit-ch">Save Target</button>
+            <button type="button" class="btn" id="btn-cancel-edit-ch">${translate("Cancel")}</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-edit-ch">${translate("Save Target")}</button>
           </div>
         </div>
       </form>
@@ -4935,9 +4929,9 @@ function openEditChallengeModal(challengeId) {
 
       body.querySelector("#btn-delete-edit-ch")?.addEventListener("click", async () => {
         const ok = await confirmAction({
-          title: "DELETE TARGET",
-          message: `Permanently delete target "${ch.title}" and its linked hints/secrets/files?`,
-          confirmLabel: "Delete Target",
+          title: translate("DELETE TARGET"),
+          message: translate("Permanently delete target \"{title}\" and its linked hints/secrets/files?", { title: ch.title }),
+          confirmLabel: translate("Delete Target"),
         });
         if (!ok) {
           openEditChallengeModal(challengeId);
@@ -4945,17 +4939,17 @@ function openEditChallengeModal(challengeId) {
         }
         try {
           await deleteChallenge(client, { path: { id: challengeId } });
-          showToast(`Deleted target "${ch.title}".`, "info");
+          showToast(translate("Deleted target \"{title}\".", { title: ch.title }), "info");
           await refreshAllData();
         } catch (error) {
-          showToast(apiErrorMessage(error, "Could not delete target"), "error");
+          showToast(apiErrorMessage(error, translate("Could not delete target")), "error");
         }
       });
 
       body.querySelector("#edit-challenge-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const saveBtn = body.querySelector("#btn-save-edit-ch");
-        await withButtonBusy(saveBtn, "Saving...", async () => {
+        await withButtonBusy(saveBtn, translate("Saving…"), async () => {
           try {
             await updateChallenge(client, {
               path: { id: challengeId },
@@ -4975,10 +4969,10 @@ function openEditChallengeModal(challengeId) {
               },
             });
             closeModal();
-            showToast("Target updated.", "success");
+            showToast(translate("Target updated."), "success");
             await refreshAllData();
           } catch (error) {
-            showToast(apiErrorMessage(error, "Could not update target"), "error");
+            showToast(apiErrorMessage(error, translate("Could not update target")), "error");
           }
         });
       });
@@ -4996,18 +4990,18 @@ async function openManageFilesModal(challengeId) {
     });
     files = res.items || [];
   } catch (error) {
-    showToast(apiErrorMessage(error, "Could not load challenge files"), "error");
+    showToast(apiErrorMessage(error, translate("Could not load challenge files")), "error");
     return;
   }
 
   openModal(
-    `ARTIFACT VAULT // ${ch?.title || `Target #${challengeId}`}`,
+    translate("ARTIFACT VAULT // {value}", { value: ch?.title || translate("Target #{id}", { id: String(challengeId) }) }),
     `
       <div>
-        <div class="micro-label" style="margin-bottom:0.5rem;">ATTACHED FILES (${files.length})</div>
+        <div class="micro-label" style="margin-bottom:0.5rem;">${translate("ATTACHED FILES ({value})", { value: files.length })}</div>
         ${
           files.length === 0
-            ? `<div class="small text-muted mono">No files attached yet. Upload files or link an external artifact below.</div>`
+            ? `<div class="small text-muted mono">${translate("No files attached yet. Upload files or link an external artifact below.")}</div>`
             : `<div class="file-list">
                 ${files
                   .map(
@@ -5031,12 +5025,12 @@ async function openManageFilesModal(challengeId) {
                             }
                             <a class="btn btn-sm" href="${escapeHtml(f.download_url)}" download="${escapeHtml(
                       f.file_name
-                    )}" target="_blank" rel="noreferrer">Download</a>
-                            <button type="button" class="btn btn-sm btn-danger" data-vault-del-file="${f.id}">Remove</button>
+                    )}" target="_blank" rel="noreferrer">${translate("Download")}</a>
+                            <button type="button" class="btn btn-sm btn-danger" data-vault-del-file="${f.id}">${translate("Remove")}</button>
                           </div>
                         </div>
                         ${f.description ? `<div class="small text-secondary">${escapeHtml(f.description)}</div>` : ""}
-                        ${f.sha256 ? `<div class="file-hash">sha256: ${escapeHtml(f.sha256)}</div>` : ""}
+                        ${f.sha256 ? `<div class="file-hash">${translate("sha256: {sha256}", { sha256: escapeHtml(f.sha256) })}</div>` : ""}
                       </div>
                     `
                   )
@@ -5048,44 +5042,44 @@ async function openManageFilesModal(challengeId) {
       <hr class="divider" />
 
       <form id="vault-upload-form" class="form-grid">
-        <div class="micro-label">UPLOAD NEW ARTIFACTS (UP TO 25 MiB EACH)</div>
+        <div class="micro-label">${translate("UPLOAD NEW ARTIFACTS (UP TO 25 MiB EACH)")}</div>
         <div id="vault-dropzone" class="dropzone" role="button" tabindex="0">
-          <div class="mono small" style="color:var(--amber-bright);">DROP FILES HERE OR CLICK TO SELECT</div>
+          <div class="mono small" style="color:var(--amber-bright);">${translate("DROP FILES HERE OR CLICK TO SELECT")}</div>
           <div class="small text-muted" style="margin-top:0.2rem;">
-            Any file type supported — SHA-256 checksums are computed automatically.
+            ${translate("Any file type supported — SHA-256 checksums are computed automatically.")}
           </div>
           <input id="vault-files-input" type="file" multiple />
         </div>
         <div id="vault-queued-files" class="queued-files"></div>
         <div class="field-group">
-          <label for="vault-upload-desc">Optional Description</label>
-          <input id="vault-upload-desc" maxlength="240" placeholder="e.g. Packet capture from compromised gateway" />
+          <label for="vault-upload-desc">${translate("Optional Description")}</label>
+          <input id="vault-upload-desc" maxlength="240" placeholder="${escapeHtml(translate("e.g. Packet capture from compromised gateway"))}" />
         </div>
         <div>
-          <button type="submit" class="btn btn-primary" id="btn-vault-upload">Upload &amp; Attach Selected Files</button>
+          <button type="submit" class="btn btn-primary" id="btn-vault-upload">${translate("Upload & Attach Selected Files")}</button>
         </div>
       </form>
 
       <hr class="divider" />
 
       <form id="vault-external-form" class="form-grid">
-        <div class="micro-label">OR ATTACH EXTERNAL MIRROR URL</div>
+        <div class="micro-label">${translate("OR ATTACH EXTERNAL MIRROR URL")}</div>
         <div class="form-row-2">
           <div class="field-group">
-            <label for="ext-file-name">Display Filename</label>
+            <label for="ext-file-name">${translate("Display Filename")}</label>
             <input id="ext-file-name" required maxlength="180" placeholder="firmware-dump.tar.gz" class="mono" />
           </div>
           <div class="field-group">
-            <label for="ext-file-url">Download URL</label>
+            <label for="ext-file-url">${translate("Download URL")}</label>
             <input id="ext-file-url" type="url" required maxlength="500" placeholder="https://mirror.example.org/firmware.tar.gz" />
           </div>
         </div>
         <div class="field-group">
-          <label for="ext-file-desc">Description (optional)</label>
-          <input id="ext-file-desc" maxlength="240" placeholder="External mirror for large VM image" />
+          <label for="ext-file-desc">${translate("Description (optional)")}</label>
+          <input id="ext-file-desc" maxlength="240" placeholder="${escapeHtml(translate("External mirror for large VM image"))}" />
         </div>
         <div>
-          <button type="submit" class="btn btn-sm">Attach External Link</button>
+          <button type="submit" class="btn btn-sm">${translate("Attach External Link")}</button>
         </div>
       </form>
     `,
@@ -5118,7 +5112,7 @@ async function openManageFilesModal(challengeId) {
       const addFiles = (list) => {
         for (const f of Array.from(list || [])) {
           if (f.size > MAX_CHALLENGE_FILE_BYTES) {
-            showToast(`"${f.name}" exceeds 25 MiB limit.`, "error");
+            showToast(translate("\"{name}\" exceeds 25 MiB limit.", { name: f.name }), "error");
             continue;
           }
           queued.push(f);
@@ -5149,16 +5143,16 @@ async function openManageFilesModal(challengeId) {
       });
 
       body.querySelectorAll("[data-vault-copy-hash]").forEach((btn) => {
-        btn.addEventListener("click", () => copyText(btn.dataset.vaultCopyHash, "SHA-256 copied."));
+        btn.addEventListener("click", () => copyText(btn.dataset.vaultCopyHash, translate("SHA-256 copied.")));
       });
 
       body.querySelectorAll("[data-vault-del-file]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = Number(btn.dataset.vaultDelFile);
           const ok = await confirmAction({
-            title: "REMOVE ARTIFACT",
-            message: "Remove this file artifact from the challenge?",
-            confirmLabel: "Remove File",
+            title: translate("REMOVE ARTIFACT"),
+            message: translate("Remove this file artifact from the challenge?"),
+            confirmLabel: translate("Remove File"),
           });
           if (!ok) {
             await openManageFilesModal(challengeId);
@@ -5166,11 +5160,11 @@ async function openManageFilesModal(challengeId) {
           }
           try {
             await deleteChallengeFile(client, { path: { id } });
-            showToast("Artifact removed.", "info");
+            showToast(translate("Artifact removed."), "info");
             await refreshAllData();
             await openManageFilesModal(challengeId);
           } catch (error) {
-            showToast(apiErrorMessage(error, "Could not remove artifact"), "error");
+            showToast(apiErrorMessage(error, translate("Could not remove artifact")), "error");
           }
         });
       });
@@ -5178,22 +5172,22 @@ async function openManageFilesModal(challengeId) {
       body.querySelector("#vault-upload-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         if (queued.length === 0) {
-          showToast("Select or drop at least one file to upload.", "info");
+          showToast(translate("Select or drop at least one file to upload."), "info");
           return;
         }
         const uploadBtn = body.querySelector("#btn-vault-upload");
         const desc = body.querySelector("#vault-upload-desc").value.trim() || null;
         uploadBtn.disabled = true;
-        uploadBtn.textContent = "Uploading...";
+        uploadBtn.textContent = translate("Uploading…");
         try {
           const count = await uploadAndAttachChallengeFiles(challengeId, queued, desc);
-          showToast(`Uploaded & attached ${count} file(s).`, "success");
+          showToast(plural("Attached {count} file.", "Attached {count} files.", count), "success");
           await refreshAllData();
           await openManageFilesModal(challengeId);
         } catch (error) {
-          showToast(apiErrorMessage(error, "Upload failed"), "error");
+          showToast(apiErrorMessage(error, translate("Upload failed")), "error");
           uploadBtn.disabled = false;
-          uploadBtn.textContent = "Upload & Attach Selected Files";
+          uploadBtn.textContent = translate("Upload & Attach Selected Files");
         }
       });
 
@@ -5212,11 +5206,11 @@ async function openManageFilesModal(challengeId) {
               description: body.querySelector("#ext-file-desc").value.trim() || null,
             },
           });
-          showToast("External artifact link attached.", "success");
+          showToast(translate("External artifact link attached."), "success");
           await refreshAllData();
           await openManageFilesModal(challengeId);
         } catch (error) {
-          showToast(apiErrorMessage(error, "Could not attach external link"), "error");
+          showToast(apiErrorMessage(error, translate("Could not attach external link")), "error");
         }
       });
     }
@@ -5227,21 +5221,21 @@ function openEditFlagModal(challengeId, secretId) {
   const ch = state.challenges.find((c) => c.id === challengeId);
   const existing = state.secrets.find((s) => s.id === secretId || s.challenge_id === challengeId);
   openModal(
-    `SECRET VAULT // ${ch?.title || `#${challengeId}`}`,
+    translate("SECRET VAULT // {value}", { value: ch?.title || `#${challengeId}` }),
     `
       <form id="edit-flag-form" class="form-grid">
         <div class="field-group">
-          <label for="secret-flag-val">Flag Value (Admin-Only)</label>
+          <label for="secret-flag-val">${translate("Flag Value (Admin-Only)")}</label>
           <input id="secret-flag-val" required minlength="4" class="mono" value="${escapeHtml(
             existing?.flag_value || ""
           )}" placeholder="FLAG{...}" />
         </div>
         <div class="field-group">
-          <label for="secret-notes-val">Organizer Notes</label>
+          <label for="secret-notes-val">${translate("Organizer Notes")}</label>
           <textarea id="secret-notes-val">${escapeHtml(existing?.solution_notes || "")}</textarea>
         </div>
         <button type="submit" class="btn btn-primary">${
-          existing ? "Update Secret Flag" : "Store Secret Flag"
+          existing ? translate("Update Secret Flag") : translate("Store Secret Flag")
         }</button>
       </form>
     `,
@@ -5262,10 +5256,10 @@ function openEditFlagModal(challengeId, secretId) {
             });
           }
           closeModal();
-          showToast("Secret flag updated.", "success");
+          showToast(translate("Secret flag updated."), "success");
           await refreshAllData();
         } catch (error) {
-          showToast(apiErrorMessage(error, "Could not save secret flag"), "error");
+          showToast(apiErrorMessage(error, translate("Could not save secret flag")), "error");
         }
       });
     }
@@ -5275,22 +5269,22 @@ function openEditFlagModal(challengeId, secretId) {
 function openAddHintModal(challengeId) {
   const ch = state.challenges.find((c) => c.id === challengeId);
   openModal(
-    `INTEL HINT // ${ch?.title || `#${challengeId}`}`,
+    translate("INTEL HINT // {value}", { value: ch?.title || `#${challengeId}` }),
     `
       <form id="hint-form" class="form-grid">
         <div class="field-group">
-          <label for="hint-title">Hint Title</label>
-          <input id="hint-title" required minlength="2" maxlength="120" placeholder="Inspect headers" />
+          <label for="hint-title">${translate("Hint Title")}</label>
+          <input id="hint-title" required minlength="2" maxlength="120" placeholder="${escapeHtml(translate("Inspect headers"))}" />
         </div>
         <div class="field-group">
-          <label for="hint-body">Hint Body</label>
+          <label for="hint-body">${translate("Hint Body")}</label>
           <textarea id="hint-body" required minlength="2" maxlength="2000"></textarea>
         </div>
         <div class="field-group">
-          <label for="hint-order">Order</label>
+          <label for="hint-order">${translate("Order")}</label>
           <input id="hint-order" type="number" min="1" max="50" value="1" required />
         </div>
-        <button type="submit" class="btn btn-primary">Attach Hint</button>
+        <button type="submit" class="btn btn-primary">${translate("Attach Hint")}</button>
       </form>
     `,
     (body) => {
@@ -5306,10 +5300,10 @@ function openAddHintModal(challengeId) {
             },
           });
           closeModal();
-          showToast("Hint attached.", "success");
+          showToast(translate("Hint attached."), "success");
           await refreshAllData();
         } catch (error) {
-          showToast(apiErrorMessage(error, "Could not attach hint"), "error");
+          showToast(apiErrorMessage(error, translate("Could not attach hint")), "error");
         }
       });
     }
@@ -5318,31 +5312,29 @@ function openAddHintModal(challengeId) {
 
 function openSecretsModal() {
   openModal(
-    "SECRET VAULT // ADMIN-ONLY CHALLENGE FLAGS",
+    translate("SECRET VAULT // ADMIN-ONLY CHALLENGE FLAGS"),
     `
       <p class="small text-muted" style="margin:0;">
-        Only admin operators can read <code class="inline-code">/api/challenge-secrets</code>. Regular
-        operators receive <code class="inline-code">403 Forbidden</code>, while
-        <code class="inline-code">POST /api/solves</code> verifies flags inside SQL.
+        ${translate("Only organizers can view the correct flags.")}
       </p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Target</th>
-              <th>Flag Value</th>
+              <th>${translate("Target")}</th>
+              <th>${translate("Flag Value")}</th>
             </tr>
           </thead>
           <tbody>
             ${
               state.secrets.length === 0
-                ? `<tr><td colspan="2" class="text-muted">No secrets configured yet.</td></tr>`
+                ? `<tr><td colspan="2" class="text-muted">${translate("No secrets configured yet.")}</td></tr>`
                 : state.secrets
                     .map((sec) => {
                       const ch = state.challenges.find((c) => c.id === sec.challenge_id);
                       return `
                         <tr>
-                          <td>${escapeHtml(ch?.title || `Challenge #${sec.challenge_id}`)}</td>
+                          <td>${escapeHtml(ch?.title || translate("Challenge #{id}", { id: String(sec.challenge_id) }))}</td>
                           <td class="mono" style="color:var(--amber-bright);">${escapeHtml(sec.flag_value)}</td>
                         </tr>
                       `;
@@ -5359,7 +5351,7 @@ function openSecretsModal() {
 async function seedStarterCtfEvent() {
   const starterSlug = "nordic-cyber-ops-2026";
   if (state.events.some((e) => e.slug === starterSlug)) {
-    showToast("Starter operation 'Nordic Cyber Ops 2026' is already deployed.", "info");
+    showToast(translate("Starter operation 'Nordic Cyber Ops 2026' is already deployed."), "info");
     return;
   }
 
@@ -5370,9 +5362,9 @@ async function seedStarterCtfEvent() {
       body: {
         slug: starterSlug,
         title: "Nordic Cyber Ops 2026",
-        summary: "Practice event with six starter challenges. Their answers are published with the FlagForge example.",
+        summary: translate("Practice event with six starter challenges. Their answers are published with the FlagForge example."),
         description:
-          "Welcome to Nordic Cyber Ops 2026!\n\nForm a squad (up to 4 operators), register for this operation, and capture flags in `FLAG{...}` format. Flags are verified server-side via declarative VSR SQL policies, and counters update atomically.",
+          translate("Welcome to Nordic Cyber Ops 2026!\n\nForm a squad (up to 4 operators), register for this operation, and capture flags in `FLAG{...}` format. Flags are verified server-side via declarative VSR SQL policies, and counters update atomically."),
         status: "live",
         starts_at: "2026-12-01 00:00 UTC",
         ends_at: "2027-01-31 23:59 UTC",
@@ -5382,13 +5374,13 @@ async function seedStarterCtfEvent() {
 
     const evLookup = await listEvent(client, { query: { filter_slug: starterSlug, limit: 1 } });
     const eventId = evLookup.items?.[0]?.id;
-    if (!eventId) throw new Error("Failed to resolve created starter event");
+    if (!eventId) throw new UserFacingError(translate("Failed to resolve created starter event"));
 
     await createAnnouncement(client, {
       body: {
         event_id: eventId,
-        title: "Arena is LIVE — Welcome Operators!",
-        body: "All 6 opening targets are live. Create or join a squad in NETWORK, click `Register` on this event, then submit flags inside CHALLENGES.",
+        title: translate("Arena is LIVE — Welcome Operators!"),
+        body: translate("All 6 opening targets are live. Create or join a squad in NETWORK, click `Register` on this event, then submit flags inside CHALLENGES."),
         pinned: true,
       },
     });
@@ -5417,7 +5409,7 @@ async function seedStarterCtfEvent() {
           body: {
             challenge_id: chId,
             flag_value: item.flag,
-            solution_notes: "Starter pack challenge",
+            solution_notes: translate("Starter pack challenge"),
           },
         });
         await createChallengeHint(client, {
@@ -5432,10 +5424,10 @@ async function seedStarterCtfEvent() {
     }
 
     state.selectedEventId = eventId;
-    showToast("Deployed 'Nordic Cyber Ops 2026' with 6 playable targets.", "success");
+    showToast(translate("Deployed 'Nordic Cyber Ops 2026' with 6 playable targets."), "success");
     await refreshAllData();
   } catch (error) {
-    showToast(apiErrorMessage(error, "Failed to seed starter event"), "error");
+    showToast(apiErrorMessage(error, translate("Failed to seed starter event")), "error");
   }
 }
 
@@ -5494,7 +5486,7 @@ function bindGlobalListeners() {
     localStorage.setItem(STORAGE_LIVE_SYNC_KEY, state.liveSync ? "1" : "0");
     applyLiveSyncUi();
     showToast(
-      state.liveSync ? "Live telemetry sync enabled (15s interval)." : "Live telemetry sync paused.",
+      state.liveSync ? translate("Live telemetry sync enabled (15s interval).") : translate("Live telemetry sync paused."),
       "info"
     );
   });
@@ -5580,7 +5572,7 @@ function initBackground() {
     } catch {
       started = false;
       layer.replaceChildren();
-      gpuBackendLabel = "STATIC BACKGROUND";
+      gpuBackendLabel = translate("STATIC BACKGROUND");
       applyGpuToggleUi();
     }
   }
@@ -5589,6 +5581,7 @@ function initBackground() {
   if (!state.gpuPaused) start();
 }
 
+initLocalization();
 initBackground();
 initChartTooltips();
 bindGlobalListeners();
@@ -5611,5 +5604,5 @@ refreshAllData()
     }
   })
   .catch((error) => {
-    showToast(apiErrorMessage(error, "Failed to connect to FlagForge API"), "error");
+    showToast(apiErrorMessage(error, translate("Failed to connect to FlagForge API")), "error");
   });

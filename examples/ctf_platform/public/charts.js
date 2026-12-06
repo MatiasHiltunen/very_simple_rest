@@ -6,6 +6,8 @@
  * Zero decorative mock curves or synthetic placeholder bars.
  */
 
+import { enumLabel, formatNumber, locale, plural, translate } from "./js/i18n.js";
+
 const SERIES_COLORS = ["#ffd07a", "#f5a623", "#34d399", "#60a5fa", "#c084fc"];
 
 function escapeHtml(value) {
@@ -26,7 +28,7 @@ function parseTimestamp(value) {
 function formatShortTime(ms) {
   if (!ms) return "—";
   const d = new Date(ms);
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -37,7 +39,7 @@ function formatShortTime(ms) {
 function formatClock(ms) {
   if (!ms) return "—";
   const d = new Date(ms);
-  return d.toLocaleTimeString(undefined, {
+  return d.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -72,8 +74,8 @@ function renderEmptyChart(title, subtitle, height = 190) {
 export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
   if (!solves || solves.length === 0) {
     return renderEmptyChart(
-      "0 VERIFIED CAPTURES RECORDED",
-      "Cumulative squad score curves plot automatically from live Solve timestamps once flags are captured.",
+      translate("0 VERIFIED CAPTURES RECORDED"),
+      translate("Cumulative squad score curves plot automatically from live Solve timestamps once flags are captured."),
       215
     );
   }
@@ -142,7 +144,7 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
   topTeamIds.forEach((teamId, sIdx) => {
     const color = SERIES_COLORS[sIdx % SERIES_COLORS.length];
     const team = teamById.get(teamId);
-    const label = team ? `[${team.tag}] ${team.name}` : `Squad #${teamId}`;
+    const label = team ? `[${team.tag}] ${team.name}` : translate("Squad #{id}", { id: String(teamId) });
 
     let running = 0;
     const pts = [{ x: padL, y: mapY(0), score: 0, label, timeLabel: formatShortTime(minT), delta: 0 }];
@@ -191,7 +193,7 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
           cx="${p.x}" cy="${p.y}" r="4.2"
           fill="${color}" stroke="#05070b" stroke-width="1.5"
           class="chart-hit"
-          data-chart-tip="${escapeHtml(`${p.label} | +${p.delta} PTS → ${p.score} PTS (${p.handle || "op"} · ${p.timeLabel})`)}"
+          data-chart-tip="${escapeHtml(translate("{label} | +{delta} PTS → {score} PTS ({value} · {timeLabel})", { label: p.label, delta: p.delta, score: p.score, value: p.handle || translate("Player"), timeLabel: p.timeLabel }))}"
         />
       `
       )
@@ -207,7 +209,7 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
       <span class="chart-legend-item">
         <span class="chart-swatch" style="background:${color};"></span>
         <span>${escapeHtml(label)}</span>
-        <strong class="mono">${running}</strong>
+        <strong class="mono">${formatNumber(running)}</strong>
       </span>
     `);
   });
@@ -217,14 +219,14 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
     const y = Math.round(mapY(val) * 10) / 10;
     return `
       <line x1="${padL}" y1="${y}" x2="${padL + plotW}" y2="${y}" stroke="rgba(180,196,220,${frac === 0 ? 0.22 : 0.08})" stroke-dasharray="${frac === 0 ? "" : "3 4"}" />
-      <text x="${padL - 8}" y="${y + 3}" text-anchor="end" fill="#647187" font-family="monospace" font-size="9">${val}</text>
+      <text x="${padL - 8}" y="${y + 3}" text-anchor="end" fill="#647187" font-family="monospace" font-size="9">${formatNumber(val)}</text>
     `;
   });
 
   const xLabels = sameTimeSpan
     ? [
-        { x: padL, text: "START" },
-        { x: padL + plotW / 2, text: `${ordered.length} CAPTURES` },
+        { x: padL, text: translate("START") },
+        { x: padL + plotW / 2, text: plural("{count} capture", "{count} captures", ordered.length) },
         { x: padL + plotW, text: formatClock(maxT) },
       ]
     : [
@@ -235,7 +237,7 @@ export function renderScoreProgressionChart({ solves, teams, maxPoints = 0 }) {
 
   return `
     <div class="chart-legend">${legendHtml.join("")}</div>
-    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Squad score progression over time">
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="${escapeHtml(translate("Squad score progression over time"))}">
       <defs>
         <filter id="cyberAmberBloom" x="-15%" y="-25%" width="130%" height="150%">
           <feGaussianBlur stdDeviation="3.2" result="blur" />
@@ -320,7 +322,7 @@ export function renderDomainPerformanceChart({ challenges, solves, categories })
       const barW = Math.min(26, colW * 0.32);
       const poolH = r.poolPts > 0 ? Math.max(4, Math.round((r.poolPts / maxPts) * plotH)) : 0;
       const capH = r.capturedPts > 0 ? Math.max(4, Math.round((r.capturedPts / maxPts) * plotH)) : 0;
-      const tip = `${r.cat.toUpperCase()} | ${r.challengeCount} target(s) · Pool: ${r.poolPts} PTS · Captured: ${r.capturedPts} PTS (${r.solveCount} solve${r.solveCount === 1 ? "" : "s"})`;
+      const tip = translate("{value} | {challengeCount} target(s) · Pool: {poolPts} PTS · Captured: {capturedPts} PTS ({solveCount} solve{value6})", { value: enumLabel("category", r.cat), challengeCount: r.challengeCount, poolPts: r.poolPts, capturedPts: r.capturedPts, solveCount: r.solveCount, value6: r.solveCount === 1 ? "" : "s" });
 
       return `
         <g class="chart-hit" data-chart-tip="${escapeHtml(tip)}">
@@ -337,8 +339,8 @@ export function renderDomainPerformanceChart({ challenges, solves, categories })
           }
           <text x="${cx}" y="${padT + plotH + 15}" text-anchor="middle" fill="${
         r.challengeCount > 0 ? "#9ba7bc" : "#525e74"
-      }" font-family="monospace" font-size="9">${r.cat.toUpperCase()}</text>
-          <text x="${cx}" y="${padT + plotH + 27}" text-anchor="middle" fill="#647187" font-family="monospace" font-size="8">${r.challengeCount}ch / ${r.solveCount}s</text>
+      }" font-family="monospace" font-size="9">${enumLabel("category", r.cat)}</text>
+          <text x="${cx}" y="${padT + plotH + 27}" text-anchor="middle" fill="#647187" font-family="monospace" font-size="8">${translate("{challengeCount}ch / {solveCount}s", { challengeCount: r.challengeCount, solveCount: r.solveCount })}</text>
         </g>
       `;
     })
@@ -346,10 +348,10 @@ export function renderDomainPerformanceChart({ challenges, solves, categories })
 
   return `
     <div class="chart-legend">
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:rgba(245,166,35,0.55); border:1px solid #f5a623;"></span><span>PUBLISHED POINT POOL</span></span>
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:#34d399;"></span><span>CAPTURED POINTS</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:rgba(245,166,35,0.55); border:1px solid #f5a623;"></span><span>${translate("PUBLISHED POINT POOL")}</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#34d399;"></span><span>${translate("CAPTURED POINTS")}</span></span>
     </div>
-    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Domain point pool vs captured points">
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="${escapeHtml(translate("Domain point pool vs captured points"))}">
       <defs>
         <linearGradient id="emeraldBarGrad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#34d399" stop-opacity="0.85" />
@@ -369,8 +371,8 @@ export function renderDomainPerformanceChart({ challenges, solves, categories })
 export function renderSolveVelocityChart({ solves }) {
   if (!solves || solves.length === 0) {
     return renderEmptyChart(
-      "TELEMETRY VELOCITY STANDBY // 0 CAPTURES",
-      "Real-time capture rate and cumulative curve populate automatically from verified Solve timestamps.",
+      translate("TELEMETRY VELOCITY STANDBY // 0 CAPTURES"),
+      translate("Real-time capture rate and cumulative curve populate automatically from verified Solve timestamps."),
       188
     );
   }
@@ -384,16 +386,16 @@ export function renderSolveVelocityChart({ solves }) {
   const spanMs = Math.max(60_000, maxMs - minMs);
 
   let bucketMs = 60_000; // 1 min
-  let bucketLabel = "PER MINUTE";
+  let bucketLabel = translate("PER MINUTE");
   if (spanMs > 48 * 3600_000) {
     bucketMs = 24 * 3600_000;
-    bucketLabel = "PER DAY";
+    bucketLabel = translate("PER DAY");
   } else if (spanMs > 3 * 3600_000) {
     bucketMs = 3600_000;
-    bucketLabel = "PER HOUR";
+    bucketLabel = translate("PER HOUR");
   } else if (spanMs > 20 * 60_000) {
     bucketMs = 5 * 60_000;
-    bucketLabel = "PER 5 MIN";
+    bucketLabel = translate("PER 5 MIN");
   }
 
   const startBucket = Math.floor(minMs / bucketMs) * bucketMs;
@@ -457,7 +459,7 @@ export function renderSolveVelocityChart({ solves }) {
       const bw = Math.min(28, Math.max(6, colW * 0.45));
       const bx = padL + i * colW + (colW - bw) / 2;
       const bh = b.count > 0 ? Math.max(4, Math.round((b.count / maxCount) * (plotH * 0.78))) : 0;
-      const tip = `${formatShortTime(b.start)} | ${b.count} capture(s) (+${b.points} PTS) · Cumulative: ${b.cumulative}`;
+      const tip = translate("{start} | {count} capture(s) (+{points} PTS) · Cumulative: {cumulative}", { start: formatShortTime(b.start), count: b.count, points: b.points, cumulative: b.cumulative });
       return `
         <g class="chart-hit" data-chart-tip="${escapeHtml(tip)}">
           <rect x="${padL + i * colW}" y="${padT}" width="${colW}" height="${plotH}" fill="transparent" />
@@ -476,17 +478,17 @@ export function renderSolveVelocityChart({ solves }) {
       (p) => `
       <circle cx="${p.x}" cy="${p.y}" r="3.4" fill="#ffd07a" stroke="#05070b" stroke-width="1.2"
         class="chart-hit"
-        data-chart-tip="${escapeHtml(`${formatShortTime(p.b.start)} | Cumulative: ${p.b.cumulative} solve(s)`)}" />
+        data-chart-tip="${escapeHtml(translate("{start} | Cumulative: {cumulative} solve(s)", { start: formatShortTime(p.b.start), cumulative: p.b.cumulative }))}" />
     `
     )
     .join("");
 
   return `
     <div class="chart-legend">
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:rgba(245,166,35,0.5);"></span><span>CAPTURES ${bucketLabel}</span></span>
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:#ffd07a;"></span><span>CUMULATIVE TOTAL (${cum})</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:rgba(245,166,35,0.5);"></span><span>${translate("CAPTURES {bucketLabel}", { bucketLabel: bucketLabel })}</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#ffd07a;"></span><span>${translate("CUMULATIVE TOTAL ({cum})", { cum: cum })}</span></span>
     </div>
-    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Solve velocity and cumulative captures">
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="${escapeHtml(translate("Solve velocity and cumulative captures"))}">
       <defs>
         <filter id="velAmberBloom" x="-15%" y="-25%" width="130%" height="150%">
           <feGaussianBlur stdDeviation="2.8" result="blur" />
@@ -523,8 +525,8 @@ export function renderSolveVelocityChart({ solves }) {
 export function renderChallengeSolveRateChart({ challenges, solves, teams, registeredCount = 0 }) {
   if (!challenges || challenges.length === 0) {
     return renderEmptyChart(
-      "NO TARGETS IN SCOPE",
-      "Deploy or publish challenges to track per-target solve rates and bottleneck telemetry.",
+      translate("NO TARGETS IN SCOPE"),
+      translate("Deploy or publish challenges to track per-target solve rates and bottleneck telemetry."),
       150
     );
   }
@@ -556,21 +558,18 @@ export function renderChallengeSolveRateChart({ challenges, solves, teams, regis
           const fb = firstBloodByCh.get(ch.id);
           const fbTeam = fb ? teamById.get(fb.team_id) : null;
           const statusClass = count === 0 ? "is-zero" : pct >= 70 ? "is-high" : "is-mid";
-          const tip = `${ch.title} (${ch.points} PTS · ${ch.category.toUpperCase()} · ${ch.difficulty.toUpperCase()}) | ${count} solve(s) (${pct}% of ${denom} active squad base)${
-            fbTeam ? ` · First Blood: [${fbTeam.tag}]` : " · Uncracked"
-          }`;
+          const tip = translate("{title} ({points} PTS · {value} · {value4}) | {count} solve(s) ({pct}% of {denom} active squad base){value8}", { title: ch.title, points: ch.points, value: enumLabel("category", ch.category), value4: enumLabel("difficulty", ch.difficulty), count: count, pct: pct, denom: denom, value8: fbTeam ? translate(" · First Blood: [{tag}]", { tag: fbTeam.tag }) : translate(" · Unsolved") });
           return `
             <div class="hbar-row is-clickable chart-hit" data-drill-challenge="${ch.id}" data-chart-tip="${escapeHtml(tip)}">
               <div class="hbar-meta">
                 <span class="hbar-name">
                   ${escapeHtml(ch.title)}
-                  <span class="badge badge-category">${escapeHtml(ch.category)}</span>
-                  ${ch.status !== "published" ? `<span class="badge badge-${escapeHtml(ch.status)}">${escapeHtml(ch.status)}</span>` : ""}
+                  <span class="badge badge-category">${escapeHtml(enumLabel("category", ch.category))}</span>
+                  ${ch.status !== "published" ? `<span class="badge badge-${escapeHtml(ch.status)}">${escapeHtml(enumLabel("status", ch.status))}</span>` : ""}
                 </span>
                 <span class="mono small">
-                  ${fbTeam ? `<span class="badge badge-danger" style="margin-right:0.35rem;">1ST [${escapeHtml(fbTeam.tag)}]</span>` : ""}
-                  <strong style="color:${count > 0 ? "var(--amber-bright)" : "var(--text-muted)"};">${count}</strong>
-                  <span class="text-muted">SOLVE${count === 1 ? "" : "S"} &middot; ${ch.points} PTS</span>
+                  ${fbTeam ? `<span class="badge badge-danger" style="margin-right:0.35rem;">${translate("1ST [{tag}]", { tag: escapeHtml(fbTeam.tag) })}</span>` : ""}
+                  <span class="text-muted">${plural("{count} solve · {points} PTS", "{count} solves · {points} PTS", count, { points: ch.points })}</span>
                 </span>
               </div>
               <div class="hbar-track">
@@ -590,8 +589,8 @@ export function renderChallengeSolveRateChart({ challenges, solves, teams, regis
 export function renderSquadMetricsChart({ teams, solves, registrations }) {
   if (!teams || teams.length === 0) {
     return renderEmptyChart(
-      "0 SQUADS DEPLOYED",
-      "Squad score, solve, and roster telemetry populate automatically once teams register.",
+      translate("0 SQUADS DEPLOYED"),
+      translate("Squad score, solve, and roster telemetry populate automatically once teams register."),
       150
     );
   }
@@ -629,14 +628,14 @@ export function renderSquadMetricsChart({ teams, solves, registrations }) {
         .map((s) => {
           const val = usePoints ? s.pts : s.members;
           const pct = Math.min(100, Math.round((val / maxVal) * 100));
-          const tip = `[${s.team.tag}] ${s.team.name} | ${s.pts} PTS · ${s.solveCount} solve(s) · ${s.members} operator(s) · ${s.regs} event link(s)`;
+          const tip = translate("[{tag}] {name} | {pts} PTS · {solveCount} solve(s) · {members} operator(s) · {regs} event link(s)", { tag: s.team.tag, name: s.team.name, pts: s.pts, solveCount: s.solveCount, members: s.members, regs: s.regs });
           return `
             <div class="hbar-row is-clickable chart-hit" data-open-dossier="${s.team.id}" data-chart-tip="${escapeHtml(tip)}">
               <div class="hbar-meta">
                 <span class="hbar-name"><strong>[${escapeHtml(s.team.tag)}]</strong> ${escapeHtml(s.team.name)}</span>
                 <span class="mono small text-muted">
-                  <strong style="color:var(--amber-bright);">${s.pts} PTS</strong>
-                  &middot; ${s.solveCount}S &middot; ${s.members} OPS &middot; ${s.regs} EV
+                  <strong style="color:var(--amber-bright);">${translate("{pts} PTS", { pts: s.pts })}</strong>
+                  ${translate("· {solveCount}S · {members} OPS · {regs} EV", { solveCount: s.solveCount, members: s.members, regs: s.regs })}
                 </span>
               </div>
               <div class="hbar-track">
@@ -657,8 +656,8 @@ export function renderSquadMetricsChart({ teams, solves, registrations }) {
 export function renderLiveNetworkGraph({ teams, events, registrations, solves }) {
   if (!teams || teams.length === 0) {
     return renderEmptyChart(
-      "0 ACTIVE SQUAD NODES",
-      "Create or join a squad below and register for an operation to map live squad-to-event topology.",
+      translate("0 ACTIVE SQUAD NODES"),
+      translate("Create or join a squad below and register for an operation to map live squad-to-event topology."),
       210
     );
   }
@@ -707,14 +706,14 @@ export function renderLiveNetworkGraph({ teams, events, registrations, solves })
     });
 
   return `
-    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Live squad to event registration links">
-      <text x="16" y="16" fill="#647187" font-family="monospace" font-size="9" letter-spacing="1.4">OPERATIONS (${visibleEvents.length})</text>
-      <text x="${width - 16}" y="16" text-anchor="end" fill="#647187" font-family="monospace" font-size="9" letter-spacing="1.4">REGISTERED SQUADS (${visibleTeams.length})</text>
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="${escapeHtml(translate("Live squad to event registration links"))}">
+      <text x="16" y="16" fill="#647187" font-family="monospace" font-size="9" letter-spacing="1.4">${translate("OPERATIONS ({value})", { value: visibleEvents.length })}</text>
+      <text x="${width - 16}" y="16" text-anchor="end" fill="#647187" font-family="monospace" font-size="9" letter-spacing="1.4">${translate("REGISTERED SQUADS ({value})", { value: visibleTeams.length })}</text>
       ${edges.join("")}
       ${evNodes
         .map(
           (n) => `
-          <g class="chart-hit" data-chart-tip="${escapeHtml(`OPERATION: ${n.ev.title} (${n.ev.status.toUpperCase()}) · ${n.ev.registered_teams ?? 0} squad(s) · ${n.ev.published_challenges ?? 0} target(s)`)}">
+          <g class="chart-hit" data-chart-tip="${escapeHtml(translate("OPERATION: {title} ({value}) · {value3} squad(s) · {value4} target(s)", { title: n.ev.title, value: enumLabel("status", n.ev.status), value3: n.ev.registered_teams ?? 0, value4: n.ev.published_challenges ?? 0 }))}">
             <rect x="${n.x - 10}" y="${n.y - 10}" width="20" height="20" fill="#090d14" stroke="#f5a623" stroke-width="1.3" />
             <rect x="${n.x - 4}" y="${n.y - 4}" width="8" height="8" fill="${n.ev.status === "live" ? "#34d399" : "#f5a623"}" />
             <text x="${n.x - 16}" y="${n.y + 3}" text-anchor="end" fill="#e9eef6" font-family="monospace" font-size="9">${escapeHtml(
@@ -727,12 +726,12 @@ export function renderLiveNetworkGraph({ teams, events, registrations, solves })
       ${teamNodes
         .map(
           (n) => `
-          <g class="chart-hit" data-chart-tip="${escapeHtml(`[${n.team.tag}] ${n.team.name} · ${n.team.member_count ?? 0} op(s) · ${n.pts} PTS`)}">
+          <g class="chart-hit" data-chart-tip="${escapeHtml(translate("[{tag}] {name} · {value} op(s) · {pts} PTS", { tag: n.team.tag, name: n.team.name, value: n.team.member_count ?? 0, pts: n.pts }))}">
             <circle cx="${n.x}" cy="${n.y}" r="8" fill="#090d14" stroke="#ffd07a" stroke-width="1.3" />
             <circle cx="${n.x}" cy="${n.y}" r="3" fill="#ffd07a" />
-            <text x="${n.x + 14}" y="${n.y + 3}" text-anchor="start" fill="#ffd07a" font-family="monospace" font-size="9">[${escapeHtml(
+            <text x="${n.x + 14}" y="${n.y + 3}" text-anchor="start" fill="#ffd07a" font-family="monospace" font-size="9">${translate("[{value}] {pts}p", { value: escapeHtml(
               n.team.tag
-            )}] ${n.pts}p</text>
+            ), pts: n.pts })}</text>
           </g>
         `
         )
@@ -749,8 +748,8 @@ export function renderLiveNetworkGraph({ teams, events, registrations, solves })
 export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
   if (!solves || solves.length < 2) {
     return renderEmptyChart(
-      "INSUFFICIENT CAPTURE PAIRS FOR CADENCE ANALYSIS",
-      "At least 2 verified captures are required to measure inter-solve intervals and detect rapid-fire burst patterns.",
+      translate("INSUFFICIENT CAPTURE PAIRS FOR CADENCE ANALYSIS"),
+      translate("At least 2 verified captures are required to measure inter-solve intervals and detect rapid-fire burst patterns."),
       188
     );
   }
@@ -775,7 +774,7 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
         isBurst: deltaSec <= 30,
         isFast: deltaSec > 30 && deltaSec <= 90,
         teamLabel: team ? `[${team.tag}]` : `#${s.team_id}`,
-        chTitle: ch?.title || `Target #${s.challenge_id}`,
+        chTitle: ch?.title || translate("Target #{id}", { id: String(s.challenge_id) }),
       });
     }
     lastByTeam.set(s.team_id, s);
@@ -783,8 +782,8 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
 
   if (points.length === 0) {
     return renderEmptyChart(
-      "0 CONSECUTIVE SAME-SQUAD CAPTURES YET",
-      "Cadence anomaly bars plot automatically once a squad records 2 or more captures.",
+      translate("0 CONSECUTIVE SAME-SQUAD CAPTURES YET"),
+      translate("Cadence anomaly bars plot automatically once a squad records 2 or more captures."),
       188
     );
   }
@@ -815,9 +814,7 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
           ? "rgba(245, 166, 35, 0.55)"
           : "rgba(52, 211, 153, 0.45)";
       const stroke = p.isBurst ? "#f87171" : p.isFast ? "#ffd07a" : "#34d399";
-      const tip = `${p.teamLabel} -> ${p.chTitle} | Interval: ${p.deltaSec}s (${p.solve.solver_handle}) · ${
-        p.isBurst ? "ALERT: SUB-30S BURST" : p.isFast ? "FAST CADENCE" : "NORMAL CADENCE"
-      }`;
+      const tip = translate("{teamLabel} -> {chTitle} | Interval: {deltaSec}s ({solverhandle}) · {value}", { teamLabel: p.teamLabel, chTitle: p.chTitle, deltaSec: p.deltaSec, solverhandle: p.solve.solver_handle, value: p.isBurst ? translate("ALERT: SUB-30S BURST") : p.isFast ? translate("FAST CADENCE") : translate("NORMAL CADENCE") });
       return `
         <g class="chart-hit" data-chart-tip="${escapeHtml(tip)}">
           <rect x="${padL + i * colW}" y="${padT}" width="${colW}" height="${plotH}" fill="transparent" />
@@ -827,7 +824,7 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
       )}</text>
           <text x="${bx + bw / 2}" y="${padT + plotH + 25}" text-anchor="middle" fill="${
         p.isBurst ? "#f87171" : "#647187"
-      }" font-family="monospace" font-size="8">${p.deltaSec}s</text>
+      }" font-family="monospace" font-size="8">${translate("{deltaSec}s", { deltaSec: p.deltaSec })}</text>
         </g>
       `;
     })
@@ -835,17 +832,17 @@ export function renderAntiCheatCadenceChart({ solves, teams, challenges }) {
 
   return `
     <div class="chart-legend">
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f87171;"></span><span>&le;30s BURST ALERT</span></span>
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f5a623;"></span><span>31–90s FAST</span></span>
-      <span class="chart-legend-item"><span class="chart-swatch" style="background:#34d399;"></span><span>&gt;90s NORMAL</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f87171;"></span><span>${translate("&le;30s BURST ALERT")}</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#f5a623;"></span><span>${translate("31–90s FAST")}</span></span>
+      <span class="chart-legend-item"><span class="chart-swatch" style="background:#34d399;"></span><span>${translate(">90s NORMAL")}</span></span>
     </div>
-    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="Inter-solve cadence intervals in seconds">
+    <svg class="viz-svg" viewBox="0 0 ${width} ${height}" fill="none" role="img" aria-label="${escapeHtml(translate("Inter-solve cadence intervals in seconds"))}">
       <rect x="${padL}" y="${burstY}" width="${plotW}" height="${Math.max(2, padT + plotH - burstY)}" fill="rgba(248, 113, 113, 0.08)" />
       <line x1="${padL}" y1="${burstY}" x2="${padL + plotW}" y2="${burstY}" stroke="#f87171" stroke-opacity="0.55" stroke-dasharray="4 4" />
-      <text x="${padL - 8}" y="${burstY + 3}" text-anchor="end" fill="#f87171" font-family="monospace" font-size="8">30s</text>
+      <text x="${padL - 8}" y="${burstY + 3}" text-anchor="end" fill="#f87171" font-family="monospace" font-size="8">${translate("30s")}</text>
       <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="rgba(180,196,220,0.22)" />
-      <text x="${padL - 8}" y="${padT + 4}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">${maxSec}s</text>
-      <text x="${padL - 8}" y="${padT + plotH + 3}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">0s</text>
+      <text x="${padL - 8}" y="${padT + 4}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">${translate("{maxSec}s", { maxSec: maxSec })}</text>
+      <text x="${padL - 8}" y="${padT + plotH + 3}" text-anchor="end" fill="#647187" font-family="monospace" font-size="8">${translate("0s")}</text>
       ${bars}
     </svg>
   `;

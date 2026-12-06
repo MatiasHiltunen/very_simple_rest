@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FLAGFORGE — Cyber CTF Operations</title>
+    <title data-i18n="FLAGFORGE — Cyber CTF Operations">FLAGFORGE — Cyber CTF Operations</title>
     <link rel="stylesheet" href="/styles.css" />
     <link rel="modulepreload" href="/app.js" />
     <link rel="modulepreload" href="/charts.js" />
     <link rel="modulepreload" href="/js/utils.js" />
+    <link rel="modulepreload" href="/js/i18n.js" />
     <link rel="modulepreload" href="/js/ui.js" />
     <link rel="modulepreload" href="/js/router.js" />
     <link rel="modulepreload" href="/js/integrity.js" />
@@ -20,10 +21,10 @@
     <div id="chart-tooltip" class="chart-tooltip is-hidden" role="tooltip"></div>
     <div id="app" class="hud-shell">
       <div id="mobile-nav-backdrop" class="mobile-nav-backdrop is-hidden" aria-hidden="true"></div>
-      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <aside class="sidebar" id="sidebar" aria-label="Primary navigation" data-i18n-aria-label="Primary navigation">
         <div class="sidebar-top">
           <div class="sidebar-header">
-            <div class="brand" id="brand-home" role="button" tabindex="0" title="FlagForge Overview">
+            <div class="brand" id="brand-home" role="button" tabindex="0" title="FlagForge Overview" data-i18n-title="FlagForge Overview">
               <span class="brand-emblem" aria-hidden="true">
                 <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
                   <path d="M5 24L13 8h4.5L9.5 24H5z" fill="#f5a623" />
@@ -33,7 +34,7 @@
               </span>
               <div class="brand-text">
                 <div class="brand-name">FLAGFORGE</div>
-                <div class="brand-sub">CYBER CTF ARENA</div>
+                <div class="brand-sub" data-i18n="CYBER CTF ARENA">CYBER CTF ARENA</div>
               </div>
             </div>
 
@@ -44,7 +45,7 @@
               aria-label="Collapse navigation menu"
               aria-expanded="true"
               title="Collapse / expand menu"
-            >
+             data-i18n-aria-label="Collapse navigation menu" data-i18n-title="Collapse / expand menu">
               <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7">
                 <path d="M11.5 4L6.5 9l5 5" />
                 <path d="M14.5 4L9.5 9l5 5" opacity="0.55" />
@@ -57,14 +58,14 @@
               class="nav-toggle-btn mobile-only"
               aria-label="Close navigation menu"
               title="Close menu"
-            >
+             data-i18n-aria-label="Close navigation menu" data-i18n-title="Close menu">
               <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7">
                 <path d="M4 4l10 10M14 4L4 14" />
               </svg>
             </button>
           </div>
 
-          <nav class="side-nav" aria-label="Sections">
+          <nav class="side-nav" aria-label="Sections" data-i18n-aria-label="Sections">
             <button class="side-link is-active" data-view="events">
               <span class="side-icon" aria-hidden="true">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -74,7 +75,7 @@
                   <rect x="11.5" y="11.5" width="6" height="6" />
                 </svg>
               </span>
-              <span class="side-label">OVERVIEW</span>
+              <span class="side-label" data-i18n="OVERVIEW">OVERVIEW</span>
               <span class="side-count" id="nav-count-events"></span>
             </button>
 
@@ -85,7 +86,7 @@
                   <path d="M2 6.5L10 11l8-4.5M10 11v7" />
                 </svg>
               </span>
-              <span class="side-label">CHALLENGES</span>
+              <span class="side-label" data-i18n="CHALLENGES">CHALLENGES</span>
               <span class="side-count" id="nav-count-challenges"></span>
             </button>
 
@@ -96,7 +97,7 @@
                   <path d="M2.5 17.5h15" opacity="0.5" />
                 </svg>
               </span>
-              <span class="side-label">ANALYSIS</span>
+              <span class="side-label" data-i18n="ANALYSIS">ANALYSIS</span>
             </button>
 
             <button class="side-link" data-view="teams">
@@ -110,7 +111,7 @@
                   <path d="M5.4 5.7L8.3 8.5M14.6 5.7L11.7 8.5M5.4 14.3L8.3 11.5M14.6 14.3L11.7 11.5" />
                 </svg>
               </span>
-              <span class="side-label">NETWORK</span>
+              <span class="side-label" data-i18n="NETWORK">NETWORK</span>
               <span class="side-count" id="nav-count-teams"></span>
             </button>
 
@@ -121,7 +122,7 @@
                   <path d="M3.5 17c.8-3.4 3.3-5 6.5-5s5.7 1.6 6.5 5" />
                 </svg>
               </span>
-              <span class="side-label">ACCOUNT</span>
+              <span class="side-label" data-i18n="ACCOUNT">ACCOUNT</span>
             </button>
 
             <button class="side-link is-hidden" data-view="organizer" id="nav-organizer">
@@ -131,32 +132,39 @@
                   <path d="M10 7.5v4M10 13.8v.6" />
                 </svg>
               </span>
-              <span class="side-label">LAB STUDIO</span>
+              <span class="side-label" data-i18n="LAB STUDIO">LAB STUDIO</span>
             </button>
           </nav>
         </div>
 
         <div class="sidebar-footer">
+          <div class="language-picker">
+            <label for="language-select" class="micro-label" data-i18n="Language">Language</label>
+            <select id="language-select" class="select-sidebar">
+              <option value="en" lang="en">English</option>
+              <option value="fi" lang="fi">Suomi</option>
+            </select>
+          </div>
           <div id="active-team-wrap" class="team-selector-box is-hidden">
-            <div class="micro-label">ACTIVE SQUAD</div>
-            <label for="active-team-select" class="sr-only">Active team</label>
-            <select id="active-team-select" class="select-sidebar" title="Active team"></select>
+            <div class="micro-label" data-i18n="ACTIVE SQUAD">ACTIVE SQUAD</div>
+            <label for="active-team-select" class="sr-only" data-i18n="Active team">Active team</label>
+            <select id="active-team-select" class="select-sidebar" title="Active team" data-i18n-title="Active team"></select>
           </div>
 
           <div id="auth-controls" class="sidebar-auth"></div>
 
           <div id="sidebar-admin-links" class="sidebar-links is-hidden">
-            <a href="/docs" target="_blank" rel="noreferrer">API DOCS</a>
+            <a href="/docs" target="_blank" rel="noreferrer" data-i18n="API DOCS">API DOCS</a>
             <span>&middot;</span>
             <a href="/openapi.json" target="_blank" rel="noreferrer">OPENAPI</a>
             <span>&middot;</span>
-            <a href="/account/admin" target="_blank" rel="noreferrer">AUTH ADMIN</a>
+            <a href="/account/admin" target="_blank" rel="noreferrer" data-i18n="AUTH ADMIN">AUTH ADMIN</a>
           </div>
         </div>
       </aside>
 
       <div class="workspace">
-        <header class="mobile-topbar" aria-label="Mobile navigation bar">
+        <header class="mobile-topbar" aria-label="Mobile navigation bar" data-i18n-aria-label="Mobile navigation bar">
           <div class="mobile-topbar-left">
             <button
               type="button"
@@ -165,7 +173,7 @@
               aria-label="Toggle navigation menu"
               aria-expanded="false"
               aria-controls="sidebar"
-            >
+             data-i18n-aria-label="Toggle navigation menu">
               <span class="burger-lines" aria-hidden="true">
                 <span class="burger-line l1"></span>
                 <span class="burger-line l2"></span>
@@ -180,7 +188,7 @@
               </svg>
               <span class="mobile-brand-name">FLAGFORGE</span>
             </div>
-            <span class="mobile-view-chip" id="mobile-active-view">// OVERVIEW</span>
+            <span class="mobile-view-chip" id="mobile-active-view" data-i18n="// OVERVIEW">// OVERVIEW</span>
           </div>
           <div id="mobile-quick-action" class="mobile-topbar-right"></div>
         </header>
@@ -219,16 +227,16 @@
           <div class="hud-footer-left">
             <span class="status-dot" id="live-sync-dot" aria-hidden="true"></span>
             <span>FLAGFORGE CTF</span>
-            <button type="button" class="hud-toggle-pill" id="btn-live-sync" title="Toggle automatic 15s telemetry polling">
+            <button type="button" class="hud-toggle-pill" id="btn-live-sync" title="Toggle automatic 15s telemetry polling" data-i18n-title="Toggle automatic 15s telemetry polling" data-i18n="LIVE SYNC: ON">
               LIVE SYNC: ON
             </button>
-            <button type="button" class="hud-toggle-pill" id="btn-gpu-toggle" title="Pause or resume background GPU visuals">
-              <span id="gpu-backend-badge">GPU // INIT</span>
+            <button type="button" class="hud-toggle-pill" id="btn-gpu-toggle" title="Pause or resume background GPU visuals" data-i18n-title="Pause or resume background GPU visuals">
+              <span id="gpu-backend-badge" data-i18n="GPU // INIT">GPU // INIT</span>
             </button>
           </div>
           <div id="hud-footer-admin-links" class="hud-footer-right is-hidden">
-            <a href="/docs" target="_blank" rel="noreferrer">SWAGGER /DOCS</a>
-            <a href="/account/admin" target="_blank" rel="noreferrer">AUTH ADMIN</a>
+            <a href="/docs" target="_blank" rel="noreferrer" data-i18n="SWAGGER /DOCS">SWAGGER /DOCS</a>
+            <a href="/account/admin" target="_blank" rel="noreferrer" data-i18n="AUTH ADMIN">AUTH ADMIN</a>
           </div>
         </footer>
       </div>
@@ -238,7 +246,7 @@
       <div class="modal-card" id="modal-card">
         <div class="modal-header">
           <h2 id="modal-title"></h2>
-          <button class="icon-btn" id="modal-close" aria-label="Close modal">&times;</button>
+          <button class="icon-btn" id="modal-close" aria-label="Close modal" data-i18n-aria-label="Close modal">&times;</button>
         </div>
         <div id="modal-body" class="modal-body"></div>
       </div>

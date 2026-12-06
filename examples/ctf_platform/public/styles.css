@@ -399,6 +399,16 @@ pre,
   gap: 0.75rem;
 }
 
+.language-picker {
+  width: 100%;
+}
+
+.language-picker select {
+  border: 1px solid var(--hairline);
+  border-radius: 0.25rem;
+  padding: 0.4rem;
+}
+
 .micro-label {
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -2104,6 +2114,18 @@ tr:last-child td {
   .hud-shell.is-sidebar-collapsed .sidebar-footer {
     padding: 0.8rem 0.55rem 0;
     align-items: center;
+  }
+
+  .hud-shell.is-sidebar-collapsed .language-picker {
+    width: auto;
+  }
+
+  .hud-shell.is-sidebar-collapsed .language-picker label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .hud-shell.is-sidebar-collapsed .sidebar-auth {

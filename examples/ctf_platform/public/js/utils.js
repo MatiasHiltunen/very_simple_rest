@@ -2,6 +2,8 @@
  * FlagForge CTF — Core Formatting, Markdown-Lite, File & Export Utilities
  */
 
+import { enumLabel, formatNumber, language, locale, translate } from "./i18n.js";
+
 import { ApiError } from "../gen/client/index.js";
 
 export const MAX_CHALLENGE_FILE_BYTES = 26_214_400; // 25 MiB
@@ -56,7 +58,7 @@ export function renderRichPrompt(text) {
           <div class="md-code-block">
             <div class="md-code-head">
               <span class="mono small text-muted">${escapeHtml(part.lang.toUpperCase())}</span>
-              <button type="button" class="btn btn-sm" data-copy-code="${blockId}">Copy</button>
+              <button type="button" class="btn btn-sm" data-copy-code="${blockId}">${translate("Copy")}</button>
             </div>
             <pre id="${blockId}" class="md-code-pre">${escapeHtml(part.content)}</pre>
           </div>
@@ -122,9 +124,9 @@ export function randomInviteCode() {
 
 export function formatDate(value) {
   if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return String(value);
-  return parsed.toLocaleString(undefined, {
+  const parsed = parseEventTimeMs(value);
+  if (parsed === null) return String(value);
+  return new Date(parsed).toLocaleString(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -147,8 +149,8 @@ export function parseEventTimeMs(value) {
 
 export function formatEventCountdown(ev, nowMs = Date.now()) {
   if (!ev) return "";
-  if (ev.status === "ended") return "OP ENDED";
-  if (ev.status === "draft") return "DRAFT";
+  if (ev.status === "ended") return translate("OP ENDED");
+  if (ev.status === "draft") return translate("DRAFT");
 
   const startMs = parseEventTimeMs(ev.starts_at);
   const endMs = parseEventTimeMs(ev.ends_at);
@@ -160,27 +162,27 @@ export function formatEventCountdown(ev, nowMs = Date.now()) {
     const mins = Math.floor((totalSec % 3600) / 60);
     const secs = totalSec % 60;
     const hms = [hrs, mins, secs].map((n) => String(n).padStart(2, "0")).join(":");
-    return days > 0 ? `${days}D ${hms}` : hms;
+    return days > 0 ? translate("{days}d {time}", { days, time: hms }) : hms;
   };
 
   if (ev.status === "upcoming" && startMs && startMs > nowMs) {
-    return `STARTS IN ${fmtSpan(startMs - nowMs)}`;
+    return translate("STARTS IN {nowMs}", { nowMs: fmtSpan(startMs - nowMs) });
   }
   if (endMs && endMs > nowMs) {
-    return `ENDS IN ${fmtSpan(endMs - nowMs)}`;
+    return translate("ENDS IN {nowMs}", { nowMs: fmtSpan(endMs - nowMs) });
   }
   if (endMs && endMs <= nowMs) {
-    return "WINDOW ELAPSED";
+    return translate("WINDOW ELAPSED");
   }
-  return ev.status.toUpperCase();
+  return enumLabel("status", ev.status);
 }
 
 export function formatBytes(bytes) {
   const n = Number(bytes || 0);
-  if (n <= 0) return "EXTERNAL";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n <= 0) return translate("EXTERNAL");
+  if (n < 1024) return `${formatNumber(n)} B`;
+  if (n < 1024 * 1024) return `${formatNumber(n / 1024, { maximumFractionDigits: 1 })} KiB`;
+  return `${formatNumber(n / (1024 * 1024), { maximumFractionDigits: 2 })} MiB`;
 }
 
 export function fileKindBadge(fileName, contentType) {
@@ -193,10 +195,10 @@ export function fileKindBadge(fileName, contentType) {
     pcapng: "PCAP",
     cap: "PCAP",
     zip: "ZIP",
-    gz: "ARCHIVE",
-    tar: "ARCHIVE",
-    tgz: "ARCHIVE",
-    "7z": "ARCHIVE",
+    gz: translate("ARCHIVE"),
+    tar: translate("ARCHIVE"),
+    tgz: translate("ARCHIVE"),
+    "7z": translate("ARCHIVE"),
     elf: "ELF",
     bin: "BIN",
     exe: "PE/EXE",
@@ -220,17 +222,17 @@ export function fileKindBadge(fileName, contentType) {
     csv: "CSV",
     sql: "SQL",
     pdf: "PDF",
-    png: "IMG",
-    jpg: "IMG",
-    jpeg: "IMG",
-    gif: "IMG",
-    webp: "IMG",
+    png: translate("IMG"),
+    jpg: translate("IMG"),
+    jpeg: translate("IMG"),
+    gif: translate("IMG"),
+    webp: translate("IMG"),
     svg: "SVG",
   };
   if (ext && extMap[ext]) return extMap[ext];
-  if (String(contentType || "").startsWith("image/")) return "IMG";
+  if (String(contentType || "").startsWith("image/")) return translate("IMG");
   if (String(contentType || "").startsWith("text/")) return "TXT";
-  return "FILE";
+  return translate("FILE");
 }
 
 export function isPreviewableTextFile(fileName, contentType, sizeBytes) {
@@ -269,15 +271,43 @@ export async function computeSha256Hex(file) {
   }
 }
 
-export function apiErrorMessage(error, fallback = "Request failed") {
+export class UserFacingError extends Error {}
+
+const apiMessages = {
+  account_changed: "The account changed. Sign in again and retry.",
+  auth_email_unavailable: "Email delivery is unavailable. Contact the organizer.",
+  authorization_required: "Sign in to continue.",
+  duplicate_email: "An account already uses this email address.",
+  email_not_verified: "Verify your email address before signing in.",
+  expired_token: "The link or code has expired. Request a new one.",
+  invalid_credentials: "Check your email address and password.",
+  invalid_csrf: "Refresh the page and try again.",
+  invalid_token: "The link or code is invalid. Request a new one.",
+  rate_limited: "Too many attempts. Try again later.",
+};
+
+export function apiErrorMessage(error, fallback = translate("Request failed")) {
   if (error instanceof ApiError) {
-    const body = error.body;
-    if (body && typeof body === "object" && "message" in body && body.message) {
-      return `${body.message} (HTTP ${error.status})`;
+    const body = typeof error.body === "object" ? error.body : null;
+    let message = body?.message || error.message;
+    if (language === "fi") {
+      if (message === "Current password is incorrect") {
+        message = translate("Current password is incorrect");
+      } else if (Object.hasOwn(apiMessages, body?.code)) {
+        message = translate(apiMessages[body.code]);
+      } else if (error.status === 401) {
+        message = translate("Sign in to continue.");
+      } else if (error.status === 429) {
+        message = translate("Too many attempts. Try again later.");
+      } else {
+        message = fallback;
+      }
     }
-    return `${error.message} (HTTP ${error.status})`;
+    return `${message} (HTTP ${error.status})`;
   }
-  return error instanceof Error ? error.message : fallback;
+  return error instanceof UserFacingError || (language === "en" && error instanceof Error)
+    ? error.message
+    : fallback;
 }
 
 /* ─────────────────────────────── Client Exports ─────────────────────────────── */

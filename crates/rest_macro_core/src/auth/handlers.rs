@@ -6,6 +6,7 @@ use super::helpers::{
     auth_api_base_path_for_page, auth_settings_from_request, enforce_auth_rate_limit,
     scope_prefix_from_request, user_is_admin,
 };
+use super::page_locale::PageLanguage;
 use super::pages::{
     render_account_portal_page, render_admin_dashboard_page, render_message_page,
     render_password_reset_page,
@@ -179,9 +180,11 @@ pub async fn verify_email_token(
 }
 
 pub async fn verify_email_page(
+    req: HttpRequest,
     query: web::Query<AuthTokenQuery>,
     db: web::Data<DbPool>,
 ) -> impl Responder {
+    let language = PageLanguage::from_request(&req);
     let Some(token) = query
         .token
         .as_deref()
@@ -189,6 +192,7 @@ pub async fn verify_email_page(
         .filter(|token| !token.is_empty())
     else {
         return render_message_page(
+            language,
             "Verify Email",
             "Verification link is missing a token.",
             "Ask the application to resend the verification email and open the new link.",
@@ -197,26 +201,31 @@ pub async fn verify_email_page(
 
     match apply_email_verification_token(db.get_ref(), token).await {
         Ok(TokenActionOutcome::Applied) => render_message_page(
+            language,
             "Email Verified",
             "Your email address has been verified.",
             "You can return to the app and continue signing in.",
         ),
         Ok(TokenActionOutcome::Invalid) => render_message_page(
+            language,
             "Invalid Link",
             "This verification link is invalid.",
             "Request a new verification email from the account portal or sign-up flow.",
         ),
         Ok(TokenActionOutcome::Expired) => render_message_page(
+            language,
             "Expired Link",
             "This verification link has expired.",
             "Request a new verification email from the account portal or sign-up flow.",
         ),
         Err(vsr_runtime::auth::accounts::AccountError::MissingSchema) => render_message_page(
+            language,
             "Migration Required",
             "The built-in auth management schema is missing.",
             "Apply the built-in auth migration again to add email verification support.",
         ),
         Err(_) => render_message_page(
+            language,
             "Unexpected Error",
             "Email verification failed because of a server error.",
             "Try again later or contact the application administrator.",
@@ -362,19 +371,21 @@ pub async fn confirm_password_reset(
     }
 }
 
-fn page_response(req: &HttpRequest, render: impl FnOnce(bool) -> String) -> HttpResponse {
+fn page_response(req: &HttpRequest, render: impl FnOnce(PageLanguage, bool) -> String) -> HttpResponse {
+    let language = PageLanguage::from_request(req);
     let script = req.query_string() == "vsr-script";
     let content_type = if script { "text/javascript; charset=utf-8" } else { "text/html; charset=utf-8" };
     HttpResponse::Ok()
         .insert_header(("Cache-Control", "no-store"))
+        .insert_header(("Content-Language", language.code()))
         .insert_header(("Referrer-Policy", "no-referrer"))
         .content_type(content_type)
-        .body(render(script))
+        .body(render(language, script))
 }
 
 pub async fn password_reset_page(req: HttpRequest) -> impl Responder {
     let auth_base = auth_api_base_path_for_page(&req, None);
-    page_response(&req, |script| render_password_reset_page(&auth_base, script))
+    page_response(&req, |language, script| render_password_reset_page(language, &auth_base, script))
 }
 
 pub async fn create_managed_user(
@@ -534,7 +545,8 @@ pub async fn account_portal_page(req: HttpRequest) -> impl Responder {
         .map(|cookie| cookie.csrf_header_name.as_str())
         .unwrap_or("x-csrf-token");
 
-    page_response(&req, |script| render_account_portal_page(
+    page_response(&req, |language, script| render_account_portal_page(
+            language,
             &portal.title,
             &auth_base,
             csrf_cookie_name,
@@ -564,7 +576,8 @@ pub async fn admin_dashboard_page(req: HttpRequest, user: UserContext) -> impl R
         .map(|cookie| cookie.csrf_header_name.as_str())
         .unwrap_or("x-csrf-token");
 
-    page_response(&req, |script| render_admin_dashboard_page(
+    page_response(&req, |language, script| render_admin_dashboard_page(
+            language,
             &dashboard.title,
             &auth_base,
             csrf_cookie_name,

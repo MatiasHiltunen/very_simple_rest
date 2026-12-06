@@ -56,6 +56,23 @@ Then open **`http://127.0.0.1:8080`** in your browser:
    - Open **Events**, click **Register [TAG]** on a live event, then open **Challenges** and submit flags!
    - Watch **Scoreboard** rank teams live with First Blood badges and atomic solve counters.
 
+## Languages
+
+Select **English** or **Suomi** in the sidebar. FlagForge remembers the choice and shares it with the account and recovery pages. On a first visit it uses the first supported browser language, then English. A link such as `/?lang=fi#challenges` opens the specified view and saves Finnish as the preference.
+
+The interface includes these views and related states in both languages.
+
+| Area | Views and states |
+| --- | --- |
+| Player (5 views) | Overview and event details, challenges and challenge details, results and team details, teams, account |
+| Organizer (9 tabs) | Analytics, fair play, users, teams, events, create event, create challenge, challenge management, announcements and audit |
+| Account and recovery (4 pages) | Account portal, user management, password-reset request and confirmation, email verification outcomes |
+| Dialogs and feedback | Sign-in, registration, recovery, edit and confirmation dialogs, file previews, charts, validation, empty and error states |
+
+Organizers enter event, challenge, hint, and announcement text in the language they want players to read. Team names, competition data, API fields, and export formats keep their original values. The linked API documentation is in English.
+
+English interface phrases serve as message keys. Add the Finnish copy in [`public/locales/fi.js`](./public/locales/fi.js) when changing a phrase, and retain named placeholders such as `{count}`. The [standalone account catalog](../../crates/rest_macro_core/src/auth/page_locales/fi.json) covers the pages served by VSR. Run `npm test` to check message coverage and formatting.
+
 ## Regenerating the Client After Editing `vsr.config.ts`
 
 ```bash

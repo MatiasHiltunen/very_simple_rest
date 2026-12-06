@@ -141,6 +141,34 @@ def verify(binary, bundle, native=False):
                 check.assertEqual(status, 200, path)
                 check.assertIn("javascript", headers["Content-Type"])
                 check.assertIn(b"/api/auth", script)
+            for path, title in (
+                ("/account", "FlagForge-tili"),
+                ("/account/admin", "FlagForgen käyttäjähallinta"),
+                ("/api/auth/password-reset", "Salasanan palautus"),
+            ):
+                preferences = {
+                    "Accept-Language": "en-GB",
+                    "Cookie": auth_headers["Cookie"] + "; vsr_ui_lang=fi",
+                }
+                status, headers, html = request(path, headers=preferences)
+                check.assertEqual(status, 200, path)
+                check.assertEqual(headers["Content-Language"], "fi")
+                check.assertIn("no-store", headers["Cache-Control"])
+                check.assertIn(b'<html lang="fi">', html)
+                check.assertIn(f"<title>{title}</title>".encode(), html)
+                status, headers, script = request(path + "?vsr-script", headers=preferences)
+                check.assertEqual(status, 200, path)
+                check.assertEqual(headers["Content-Language"], "fi")
+                check.assertIn(b'const pageLanguage = "fi";', script)
+            path = "/api/auth/verify-email"
+            for languages, expected in (("sv;q=1, fi-FI;q=0.8, en;q=0.5", "fi"), ("fi;q=0, en;q=0.8", "en")):
+                status, headers, html = request(path, headers={"Accept-Language": languages})
+                check.assertEqual(status, 200)
+                check.assertEqual(headers["Content-Language"], expected)
+                check.assertIn(f'<html lang="{expected}">'.encode(), html)
+            status, _, html = request(path + "?token=invalid-fixture-token", headers={"Accept-Language": "fi"})
+            check.assertEqual(status, 200)
+            check.assertIn("Vahvistuslinkki on virheellinen.".encode(), html)
             status, _, reply = request("/api/auth/logout", "POST", headers=auth_headers)
             check.assertEqual(status, 403)
             check.assertEqual(json.loads(reply)["code"], "invalid_csrf")

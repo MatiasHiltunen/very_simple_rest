@@ -17,6 +17,8 @@
  * adapter is exposed.
  */
 
+import { translate } from "./js/i18n.js";
+
 import { createSceneAnimation } from "./js/scene-animation.js";
 
 const SCENE_INDEX = {
@@ -600,11 +602,11 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       if (destroyed) return;
       const draw = createCanvasScene(canvas);
       activate(createSceneAnimation(canvas, view, draw));
-      announce("canvas2d", "CANVAS-2D // FALLBACK");
+      announce("canvas2d", translate("CANVAS-2D // FALLBACK"));
     } catch {
       if (destroyed) return;
       canvas.remove();
-      announce("static", "STATIC BACKGROUND");
+      announce("static", translate("STATIC BACKGROUND"));
     }
   }
 
@@ -635,7 +637,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
       }
       worker.onmessage = ({ data }) => {
         if (renderer !== remote) return;
-        if (data === "ready") announce("canvas2d", "CANVAS-2D // WORKER");
+        if (data === "ready") announce("canvas2d", translate("CANVAS-2D // WORKER"));
         if (data === "unavailable") recover();
       };
       worker.onerror = worker.onmessageerror = (event) => {
@@ -753,7 +755,7 @@ export function createWebGpuBackground(canvas, { onBackendReady } = {}) {
     }
 
     activate(createSceneAnimation(canvas, view, draw));
-    announce("webgpu", "WEBGPU // WGSL LIVE");
+    announce("webgpu", translate("WEBGPU // WGSL LIVE"));
     return true;
   }
 
