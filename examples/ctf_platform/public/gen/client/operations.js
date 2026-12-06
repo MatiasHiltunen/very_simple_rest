@@ -599,6 +599,66 @@ export async function deletePublicChallenge(client, params) {
   });
 }
 
+export async function listEventImport(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/event-imports",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function createEventImport(client, params) {
+  return client.request({
+    method: "POST",
+    path: "/event-imports",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function countEventImport(client, params = {}) {
+  return client.request({
+    method: "GET",
+    path: "/event-imports/count",
+    query: params.query,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function getEventImport(client, params) {
+  return client.request({
+    method: "GET",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function updateEventImport(client, params) {
+  return client.request({
+    method: "PUT",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export async function deleteEventImport(client, params) {
+  return client.request({
+    method: "DELETE",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export async function listEventRegistration(client, params = {}) {
   return client.request({
     method: "GET",

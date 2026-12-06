@@ -56,6 +56,8 @@ pub struct StorageUploadEndpoint {
     pub require_auth: bool,
     /// Allowed roles for authenticated uploads.
     pub roles: Vec<String>,
+    /// Optional view of referenced object keys. Enables role-protected reads and discards of unused uploads.
+    pub object_references_view: Option<String>,
 }
 
 /// Bucket exposed by the S3-compatible HTTP API.

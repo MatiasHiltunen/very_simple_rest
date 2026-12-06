@@ -38,7 +38,7 @@ test("Finnish formats labels, decimal values, counts, and named substitutions", 
 test("all static and dynamic interface keys have Finnish messages", async () => {
   const files = [
     "index.html", "app.js", "charts.js", "js/i18n.js",
-    "js/ui.js", "js/utils.js", "js/integrity.js", "webgpu-bg.js",
+    "js/ui.js", "js/utils.js", "js/integrity.js", "js/event-transfer.js", "webgpu-bg.js",
   ];
   const keys = new Set(Object.values(labels).flatMap(Object.values));
   for (const file of files) {

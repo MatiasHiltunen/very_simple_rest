@@ -467,6 +467,7 @@ The optional `storage` block declares named object-storage backends, public read
 | storage.uploads[].max_bytes | Integer | 26214400 | No | Positive integer | Maximum accepted multipart file size in bytes. |
 | storage.uploads[].require_auth | Bool | true | No | true, false | When `true`, the upload route requires a valid bearer token even if no roles are listed. |
 | storage.uploads[].roles | List&lt;String&gt; | No role restriction | No | Role names | If present, the authenticated user must have at least one matching role. |
+| storage.uploads[].object_references_view | String | None | No | SQL view name | With authenticated upload roles, permits GET of referenced keys and DELETE of unused keys under the upload prefix at `/api/<path>/<key>`. The view exposes an `object_key` column. |
 | storage.s3_compat | Object | Disabled | No | S3-compatible local mount config | Mounts a narrow path-style S3-compatible surface for local development only. The current slice does not validate AWS signatures; clients should use a custom endpoint URL and path-style access. |
 | storage.s3_compat.mount | String | "/_s3" | No | Absolute URL path beginning with `/` | Mounted outside `/api` so S3-style bucket paths stay clean. Cannot conflict with static mounts, storage public mounts, `/api`, `/auth`, `/docs`, or `/openapi.json`. |
 | storage.s3_compat.buckets | List&lt;S3Bucket&gt; | No S3-compatible buckets | No | Bucket objects | Bucket names must be unique within the local S3-compatible surface. |

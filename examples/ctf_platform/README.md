@@ -56,6 +56,14 @@ Then open **`http://127.0.0.1:8080`** in your browser:
    - Open **Events**, click **Register [TAG]** on a live event, then open **Challenges** and submit flags!
    - Watch **Scoreboard** rank teams live with First Blood badges and atomic solve counters.
 
+## Import and Export Events
+
+Open **Organizer Studio → Events**. Use **Export JSON** beside an event to download a single versioned file. Use **Import JSON** to preview a package and create a draft copy. FlagForge assigns unique slugs when an event or challenge already uses the source slug.
+
+The package contains the event settings, announcements, challenges, flags and solution notes, hints, and attachments. Uploaded attachments are embedded as Base64 with SHA-256 checksums. External attachments are recorded by URL. The package contains organizer-only material, including flag values.
+
+Imports validate the file and verify embedded attachments before adding the event records in one database transaction. A file can contain multiple uploads, each up to 25 MiB. The server accepts up to 1 MiB of event metadata per import. The draft can be reviewed and published through the usual event controls.
+
 ## Languages
 
 Select **English** or **Suomi** in the sidebar. FlagForge remembers the choice and shares it with the account and recovery pages. On a first visit it uses the first supported browser language, then English. A link such as `/?lang=fi#challenges` opens the specified view and saves Finnish as the preference.

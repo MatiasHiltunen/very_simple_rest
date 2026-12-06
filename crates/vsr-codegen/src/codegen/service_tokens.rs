@@ -777,6 +777,7 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
         let key_prefix = Literal::string(&upload.key_prefix);
         let max_bytes = upload.max_bytes;
         let require_auth = upload.require_auth;
+        let object_references_view = option_string_tokens(upload.object_references_view.as_deref());
         let roles = upload.roles.iter().map(|role| {
             let role = Literal::string(role);
             quote!(#role.to_owned())
@@ -791,6 +792,7 @@ pub(super) fn storage_tokens(service: &ServiceSpec, runtime_crate: &Path) -> Tok
                 max_bytes: #max_bytes,
                 require_auth: #require_auth,
                 roles: vec![#(#roles),*],
+                object_references_view: #object_references_view,
             }
         }
     });

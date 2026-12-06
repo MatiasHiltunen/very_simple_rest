@@ -260,10 +260,10 @@ export function isImageFile(fileName, contentType) {
   );
 }
 
-export async function computeSha256Hex(file) {
+export async function computeSha256Hex(source) {
   try {
     if (!globalThis.crypto?.subtle) return null;
-    const buf = await file.arrayBuffer();
+    const buf = source instanceof ArrayBuffer ? source : await source.arrayBuffer();
     const digest = await globalThis.crypto.subtle.digest("SHA-256", buf);
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
   } catch {

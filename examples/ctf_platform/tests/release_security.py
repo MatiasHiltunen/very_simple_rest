@@ -1,6 +1,7 @@
 """Verify an emitted FlagForge release using an isolated SQLite database and loopback HTTP."""
 
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -13,6 +14,102 @@ import subprocess
 import tempfile
 import time
 import unittest
+
+
+def verify_event_transfer(request, admin, db, check):
+    protected_file = "/api/uploads/challenge-files/artifacts/fixture.txt"
+    check.assertIn(request(protected_file)[0], (401, 403))
+    check.assertIn(request("/api/event-imports")[0], (401, 403))
+    player = {"email": "player@example.test", "password": secrets.token_hex(24)}
+    check.assertIn(request("/api/auth/register", "POST", player)[0], (200, 201))
+    status, headers, reply = request("/api/auth/login", "POST", player)
+    check.assertEqual(status, 200)
+    player_auth = {
+        "Cookie": "; ".join(cookie.split(";", 1)[0] for cookie in headers.get_all("Set-Cookie")),
+        "x-csrf-token": json.loads(reply)["csrf_token"],
+    }
+    check.assertIn(request(protected_file, headers=player_auth)[0], (401, 403))
+
+    status, headers, content = request(protected_file, headers=admin)
+    check.assertEqual((status, content), (200, b"fixture"))
+    check.assertIn("attachment", headers["Content-Disposition"])
+    check.assertIn("no-store", headers["Cache-Control"])
+
+    binary = bytes([0, 0xFF, 0x80, 0x0A])
+
+    def upload():
+        boundary = secrets.token_hex(16)
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="fixture.bin"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode() + binary + f"\r\n--{boundary}--\r\n".encode()
+        headers = {**admin, "Content-Type": f"multipart/form-data; boundary={boundary}"}
+        status, _, reply = request("/api/uploads/challenge-files", "POST", body, headers)
+        check.assertEqual(status, 201)
+        return json.loads(reply)["object_key"]
+
+    stored = upload()
+    unused = upload()
+    upload_path = "/api/uploads/challenge-files/" + unused
+    no_csrf = {name: value for name, value in admin.items() if name != "x-csrf-token"}
+    check.assertIn(request(upload_path, "DELETE", headers=no_csrf)[0], (401, 403))
+    check.assertTrue((Path(db.execute("PRAGMA database_list").fetchone()[2]).parent / "var/uploads" / unused).is_file())
+    check.assertEqual(request(upload_path, "DELETE", headers=admin)[0], 204)
+
+    file_entry = {
+        "file_name": "fixture.bin", "content_type": "application/octet-stream", "description": "Fixture archive",
+        "download_url": "/challenge-files/" + stored, "object_key": stored,
+        "sha256": hashlib.sha256(binary).hexdigest(), "size_bytes": len(binary),
+    }
+    bundle = {
+        "event": {
+            "slug": "fixture", "title": "Imported event", "summary": "Fixture summary",
+            "description": "Fixture description", "starts_at": "2030-01-01T00:00:00Z",
+            "ends_at": "2030-01-02T00:00:00Z", "max_team_size": 4, "status": "live",
+        },
+        "announcements": [{"title": "Fixture notice", "body": "Fixture event notice.", "pinned": True}],
+        "challenges": [{
+            "slug": "fixture", "title": "Imported task", "category": "misc", "difficulty": "easy",
+            "status": "published", "points": 100, "prompt": "Fixture prompt.", "author_handle": "fixture",
+            "secret": {"flag_value": "FLAG{fixture_example}", "solution_notes": "Fixture solution."},
+            "hints": [{"title": "Hint", "body": "Fixture hint.", "sort_order": 1}],
+            "files": [file_entry, {
+                "file_name": "Fixture link", "download_url": "https://example.test/fixture.txt",
+                "size_bytes": 0,
+            }],
+        }],
+    }
+    key = secrets.token_hex(16)
+    payload = {"import_key": key, "payload": bundle}
+    path = "/api/event-imports"
+    check.assertIn(request(path, "POST", payload, player_auth)[0], (401, 403))
+    check.assertIn(request(path, "POST", payload, no_csrf)[0], (401, 403))
+    status, _, reply = request(path, "POST", payload, admin)
+    check.assertEqual(status, 201, reply)
+    status, _, reply = request(f"{path}?filter_import_key={key}", headers=admin)
+    check.assertEqual(status, 200)
+    [receipt] = json.loads(reply)["items"]
+    check.assertEqual(set(receipt), {"id", "event_id", "import_key"})
+    event_id = receipt["event_id"]
+    check.assertEqual(db.execute("SELECT status FROM ctf_event WHERE id=?", (event_id,)).fetchone(), ("draft",))
+    check.assertEqual(db.execute("SELECT payload FROM ctf_event_import WHERE id=?", (receipt["id"],)).fetchone(), ("{}",))
+    check.assertEqual(request(f"/api/events/{event_id}")[0], 404)
+    check.assertEqual(request(file_entry["download_url"])[0], 404)
+    check.assertEqual(request("/api/uploads/challenge-files/" + stored, headers=admin)[2], binary)
+    check.assertEqual(request("/api/uploads/challenge-files/" + stored, "DELETE", headers=admin)[0], 409)
+
+    before = db.execute("SELECT count(*) FROM ctf_event").fetchone()
+    check.assertGreaterEqual(request(path, "POST", payload, admin)[0], 400)
+    payload["import_key"] = secrets.token_hex(16)
+    file_entry["size_bytes"] = -1
+    check.assertGreaterEqual(request(path, "POST", payload, admin)[0], 400)
+    check.assertEqual(db.execute("SELECT count(*) FROM ctf_event").fetchone(), before)
+    check.assertIsNone(db.execute(
+        "SELECT id FROM ctf_event_import WHERE import_key=?", (payload["import_key"],),
+    ).fetchone())
+    check.assertIn(request(f"/api/events/{event_id}/go-live", "POST", headers=admin)[0], (200, 204))
+    check.assertEqual(request(file_entry["download_url"])[2], binary)
 
 
 def verify(binary, bundle, native=False):
@@ -64,9 +161,10 @@ def verify(binary, bundle, native=False):
                 options = {"x-vsr-anon-key": "vsr-default-anon-client-key", **(headers or {})}
                 if path in ("/api/auth/password-reset", "/api/auth/password-reset?vsr-script"):
                     options.pop("x-vsr-anon-key")  # Ordinary document and script navigation.
-                if body is not None:
+                if body is not None and not isinstance(body, bytes):
                     options["Content-Type"] = "application/json"
-                conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=options)
+                    body = json.dumps(body)
+                conn.request(method, path, body=body, headers=options)
                 response = conn.getresponse()
                 return response.status, response.headers, response.read()
             finally:
@@ -173,6 +271,7 @@ def verify(binary, bundle, native=False):
             check.assertEqual(status, 403)
             check.assertEqual(json.loads(reply)["code"], "invalid_csrf")
             auth_headers["x-csrf-token"] = auth["csrf_token"]
+            verify_event_transfer(request, auth_headers, db, check)
             check.assertIn(request("/api/auth/logout", "POST", headers=auth_headers)[0], (200, 204))
             recovery = "/api/auth/password-reset/request"
             for _ in range(5):

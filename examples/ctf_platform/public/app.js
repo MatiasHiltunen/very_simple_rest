@@ -72,6 +72,7 @@ import {
   UserFacingError,
   apiErrorMessage,
   computeSha256Hex,
+  downloadTextFile,
   escapeHtml,
   exportCtftimeJson,
   exportIntegrityJson,
@@ -99,6 +100,13 @@ import {
 } from "./js/ui.js";
 import { parseHashRoute, syncHashRoute } from "./js/router.js";
 import { computeIntegrityReport as runIntegrityReport } from "./js/integrity.js";
+import {
+  EventImportPending,
+  commitEventImport,
+  exportEventBundle,
+  parseEventBundle,
+  prepareEventImport,
+} from "./js/event-transfer.js";
 
 localStorage.removeItem("flagforge_access_token");
 function readCsrfCookie() {
@@ -3552,7 +3560,10 @@ function renderOrganizerView() {
     bodyHtml = `
       <div class="grid-2">
         <div class="hud-panel">
-          <div class="micro-label" style="margin-bottom:0.75rem;">${translate("DEPLOYED OPERATIONS")}</div>
+          <div class="card-top" style="margin-bottom:0.75rem;">
+            <div class="micro-label" style="margin:0;">${translate("DEPLOYED OPERATIONS")}</div>
+            <button type="button" class="btn btn-sm" id="btn-import-event">${translate("Import JSON")}</button>
+          </div>
           ${
             state.events.length === 0
               ? `<p class="text-muted small">${translate("No events yet. Use the console to seed the 6-target starter operation.")}</p>`
@@ -3573,6 +3584,8 @@ function renderOrganizerView() {
                             </div>
                             <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                               <button class="btn btn-sm" data-ev-edit="${ev.id}">${translate("Edit")}</button>
+                              <button type="button" class="btn btn-sm" data-ev-export="${ev.id}"
+                                title="${escapeHtml(translate("Download the event, challenge flags, and files"))}">${translate("Export JSON")}</button>
                               ${
                                 ev.status !== "live"
                                   ? `<button class="btn btn-sm btn-success" data-ev-live="${ev.id}">${translate("Go Live")}</button>`
@@ -4219,6 +4232,18 @@ function renderOrganizerView() {
   container.querySelector("#btn-seed-demo-top")?.addEventListener("click", seedStarterCtfEvent);
   container.querySelector("#btn-view-secrets")?.addEventListener("click", openSecretsModal);
   container.querySelector("#btn-view-secrets-top")?.addEventListener("click", openSecretsModal);
+  container.querySelector("#btn-import-event")?.addEventListener("click", openImportEventModal);
+  container.querySelectorAll("[data-ev-export]").forEach((btn) => {
+    btn.addEventListener("click", () => withButtonBusy(btn, translate("Exporting…"), async () => {
+      try {
+        const bundle = await exportEventBundle(client, Number(btn.dataset.evExport));
+        const name = slugify(bundle.event.slug) || "event";
+        downloadTextFile(`flagforge-${name}.json`, JSON.stringify(bundle, null, 2));
+      } catch (error) {
+        showToast(apiErrorMessage(error, translate("Could not export event")), "error");
+      }
+    }));
+  });
 
   const evTitleInput = container.querySelector("#ev-title");
   const evSlugInput = container.querySelector("#ev-slug");
@@ -4729,6 +4754,83 @@ async function openSquadDossierModal(teamId) {
           if (state.challenges.some((c) => c.id === chId)) {
             openChallengeModal(chId);
           }
+        });
+      });
+    }
+  );
+}
+
+function openImportEventModal() {
+  openModal(
+    translate("Import event"),
+    `
+      <form id="event-import-form" class="form-grid">
+        <div class="field-group">
+          <label for="event-import-file">${translate("Event JSON file")}</label>
+          <input id="event-import-file" type="file" accept=".json,application/json" required />
+        </div>
+        <p class="small text-muted">${translate("The event and its challenges will be added to a new draft.")}</p>
+        <p id="event-import-status" class="small" role="status"></p>
+        <div>
+          <button type="submit" class="btn btn-primary" disabled>${translate("Import draft")}</button>
+        </div>
+      </form>
+    `,
+    (body) => {
+      const form = body.querySelector("#event-import-form");
+      const input = form.querySelector("#event-import-file");
+      const submit = form.querySelector("button[type=submit]");
+      const status = form.querySelector("#event-import-status");
+      let bundle = null;
+      let transfer = null;
+
+      input.addEventListener("change", async () => {
+        bundle = null;
+        submit.disabled = true;
+        status.textContent = "";
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const parsed = parseEventBundle(await file.text());
+          if (input.files[0] !== file) return;
+          bundle = parsed;
+          const attachments = bundle.challenges.reduce((sum, challenge) => sum + challenge.files.length, 0);
+          status.textContent = translate("{title} · Challenges: {challenges} · Attachments: {attachments} · Announcements: {announcements}", {
+            title: bundle.event.title,
+            challenges: bundle.challenges.length,
+            attachments,
+            announcements: bundle.announcements.length,
+          });
+          submit.disabled = false;
+        } catch (error) {
+          if (input.files[0] === file) {
+            status.textContent = apiErrorMessage(error, translate("Could not read the event JSON file."));
+          }
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!bundle || submit.disabled) return;
+        input.disabled = true;
+        await withButtonBusy(submit, translate("Importing…"), async () => {
+          try {
+            transfer ??= await prepareEventImport(client, bundle, (position, total) => {
+              status.textContent = translate("Uploading attachment {position} of {total}…", { position, total });
+            });
+            status.textContent = translate("Creating draft event…");
+            await commitEventImport(client, transfer);
+          } catch (error) {
+            status.textContent = apiErrorMessage(error, translate("Could not import event"));
+            if (!(error instanceof EventImportPending)) {
+              transfer = null;
+              input.disabled = false;
+            }
+            return;
+          }
+          if (form.isConnected) closeModal();
+          showToast(translate("Imported {title} as a draft.", { title: bundle.event.title }), "success");
+          await refreshAllData();
         });
       });
     }

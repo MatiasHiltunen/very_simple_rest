@@ -647,6 +647,8 @@ pub struct StorageUploadDocument {
     pub require_auth: Option<bool>,
     #[serde(default)]
     pub roles: Vec<String>,
+    #[serde(default)]
+    pub object_references_view: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]

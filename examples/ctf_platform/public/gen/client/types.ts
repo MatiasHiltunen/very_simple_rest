@@ -440,6 +440,38 @@ export type EventCreateInput = {
   "title": string;
 };
 
+export type EventImport = {
+  "event_id"?: (number) | null;
+  "id"?: (number) | null;
+  "import_key": string;
+};
+
+export type EventImportCreate = {
+  "event_id"?: (number) | null;
+  "import_key": string;
+  "payload": {
+    [key: string]: unknown;
+  };
+};
+
+export type EventImportListResponse = {
+  "count": number;
+  "items": Array<EventImport>;
+  "limit"?: (number) | null;
+  "next_cursor"?: (string) | null;
+  "next_offset"?: (number) | null;
+  "offset": number;
+  "total": number;
+};
+
+export type EventImportUpdate = {
+  "event_id"?: (number) | null;
+  "import_key": string;
+  "payload": {
+    [key: string]: unknown;
+  };
+};
+
 export type EventListResponse = {
   "count": number;
   "items": Array<Event>;

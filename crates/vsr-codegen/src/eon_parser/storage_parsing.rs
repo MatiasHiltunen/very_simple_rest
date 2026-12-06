@@ -210,6 +210,18 @@ pub(super) fn parse_storage_document(
                 format!("storage upload `{upload_name}` must allow at least 1 byte"),
             ));
         }
+        let require_auth = upload.require_auth.unwrap_or(true);
+        if let Some(view) = &upload.object_references_view {
+            if view.is_empty()
+                || view.starts_with(|c: char| c.is_ascii_digit())
+                || !view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                return Err(syn::Error::new(Span::call_site(), "object_references_view must be a SQL identifier"));
+            }
+            if !require_auth || upload.roles.is_empty() {
+                return Err(syn::Error::new(Span::call_site(), "object_references_view requires authenticated upload roles"));
+            }
+        }
 
         uploads.push(StorageUploadEndpoint {
             name: upload_name.to_owned(),
@@ -217,8 +229,9 @@ pub(super) fn parse_storage_document(
             backend: backend.to_owned(),
             key_prefix: validate_storage_key_prefix(upload.prefix.as_deref())?,
             max_bytes,
-            require_auth: upload.require_auth.unwrap_or(true),
+            require_auth,
             roles: upload.roles,
+            object_references_view: upload.object_references_view,
         });
     }
 

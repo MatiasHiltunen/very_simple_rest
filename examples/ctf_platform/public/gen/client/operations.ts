@@ -1186,6 +1186,118 @@ export async function deletePublicChallenge(client: VsrClient, params: DeletePub
   });
 }
 
+export type ListEventImportQuery = Page<"event_id" | "id" | "import_key">
+  & {
+  "filter_event_id"?: number;
+  "filter_id"?: number;
+  "filter_import_key"?: string;
+  "filter_import_key_contains"?: string;
+};
+export type ListEventImportRequest = {
+  "query"?: ListEventImportQuery;
+} &
+  Req;
+
+export async function listEventImport(client: VsrClient, params: ListEventImportRequest = {}): Promise<Schemas.EventImportListResponse> {
+  return client.request<Schemas.EventImportListResponse>({
+    method: "GET",
+    path: "/event-imports",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CreateEventImportRequest = {
+  "body": Schemas.EventImportCreate;
+} &
+  Req;
+
+export async function createEventImport(client: VsrClient, params: CreateEventImportRequest): Promise<void> {
+  return client.request<void>({
+    method: "POST",
+    path: "/event-imports",
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type CountEventImportQuery = {
+  "filter_event_id"?: number;
+  "filter_id"?: number;
+  "filter_import_key"?: string;
+  "filter_import_key_contains"?: string;
+};
+export type CountEventImportRequest = {
+  "query"?: CountEventImportQuery;
+} &
+  Req;
+
+export async function countEventImport(client: VsrClient, params: CountEventImportRequest = {}): Promise<Schemas.CountResponse> {
+  return client.request<Schemas.CountResponse>({
+    method: "GET",
+    path: "/event-imports/count",
+    query: params.query as QueryParams | undefined,
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type GetEventImportRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function getEventImport(client: VsrClient, params: GetEventImportRequest): Promise<Schemas.EventImport> {
+  return client.request<Schemas.EventImport>({
+    method: "GET",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type UpdateEventImportRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  {
+  "body": Schemas.EventImportUpdate;
+} &
+  Req;
+
+export async function updateEventImport(client: VsrClient, params: UpdateEventImportRequest): Promise<void> {
+  return client.request<void>({
+    method: "PUT",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    body: params.body,
+    contentType: "application/json",
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
+export type DeleteEventImportRequest = {
+  "path": {
+  "id": number;
+};
+} &
+  Req;
+
+export async function deleteEventImport(client: VsrClient, params: DeleteEventImportRequest): Promise<void> {
+  return client.request<void>({
+    method: "DELETE",
+    path: interpolatePath("/event-imports/{id}", params.path),
+    ...r(params),
+    requiresBearerAuth: true,
+  });
+}
+
 export type ListEventRegistrationQuery = Page<"created_at" | "updated_at" | "event_id" | "id" | "registered_by_user_id" | "team_id">
   & DR<"filter_created_at" | "filter_updated_at">
   & {

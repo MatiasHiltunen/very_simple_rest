@@ -1252,6 +1252,81 @@ resources: [
 		use: ["Timestamps"]
 	}
 	{
+		api: {
+			fields: [
+				{
+					from: "event_id"
+					name: "event_id"
+				}
+				{
+					from: "id"
+					name: "id"
+				}
+				{
+					from: "import_key"
+					name: "import_key"
+				}
+			]
+		}
+		api_name: "event-imports"
+		fields: [
+			{
+				generated: "None"
+				id: false
+				name: "event_id"
+				nullable: true
+				relation: {
+					nested_route: false
+					on_delete: "Cascade"
+					references: "ctf_event.id"
+				}
+				type: "I64"
+				unique: false
+			}
+			{
+				generated: "AutoIncrement"
+				id: true
+				name: "id"
+				nullable: false
+				type: "I64"
+				unique: false
+			}
+			{
+				garde: {
+					length: {
+						max: 32
+						min: 32
+					}
+				}
+				generated: "None"
+				id: false
+				name: "import_key"
+				nullable: false
+				type: "String"
+				unique: true
+			}
+			{
+				generated: "None"
+				id: false
+				name: "payload"
+				nullable: false
+				type: "JsonObject"
+				unique: false
+			}
+		]
+		name: "EventImport"
+		policies: {
+			admin_bypass: false
+		}
+		roles: {
+			create: "admin"
+			delete: "admin"
+			read: "admin"
+			update: "admin"
+		}
+		table: "ctf_event_import"
+	}
+	{
 		access: {
 			read: "public"
 		}
@@ -2447,6 +2522,7 @@ storage: {
 			backend: "challenge_files"
 			max_bytes: 26214400
 			name: "challenge_file_upload"
+			object_references_view: "ctf_attached_file_keys"
 			path: "uploads/challenge-files"
 			prefix: "artifacts"
 			require_auth: true

@@ -91,6 +91,7 @@ export default defineService({
         max_bytes: 26_214_400,
         require_auth: true,
         roles: ["admin"],
+        object_references_view: "ctf_attached_file_keys",
       },
     ],
   },
@@ -351,6 +352,25 @@ export default defineService({
           type: "I64",
           garde: { range: { min: 1, max: 32 } },
         },
+      },
+    },
+
+    EventImport: {
+      table: "ctf_event_import",
+      api_name: "event-imports",
+      roles: { read: "admin", create: "admin", update: "admin", delete: "admin" },
+      api: {
+        fields: { id: "id", import_key: "import_key", event_id: "event_id" },
+      },
+      fields: {
+        id: { type: "I64", id: true, generated: "AutoIncrement" },
+        import_key: { type: "String", unique: true, garde: { length: { min: 32, max: 32 } } },
+        event_id: {
+          type: "I64",
+          nullable: true,
+          relation: { references: "ctf_event.id", on_delete: "Cascade", nested_route: false },
+        },
+        payload: { type: "JsonObject" },
       },
     },
 

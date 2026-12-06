@@ -636,6 +636,8 @@ pub(super) struct StorageUploadDocument {
     pub(super) require_auth: Option<bool>,
     #[serde(default)]
     pub(super) roles: Vec<String>,
+    #[serde(default)]
+    pub(super) object_references_view: Option<String>,
 }
 
 #[derive(Default, serde::Deserialize)]

@@ -856,6 +856,16 @@ fn register_upload_endpoint(
             },
         )),
     );
+
+    if upload.object_references_view.is_some() {
+        cfg.service(
+            web::resource(format!("/{}/{{key:.*}}", upload.path))
+                .app_data(web::Data::new(upload))
+                .app_data(web::Data::new(storage))
+                .route(web::get().to(handle_upload_object))
+                .route(web::delete().to(handle_upload_object)),
+        );
+    }
 }
 
 // ── Request handlers ──────────────────────────────────────────────────────────
@@ -968,6 +978,51 @@ async fn handle_upload(
         content_type: content_type.map(|value| value.to_string()),
         size_bytes,
     }))
+}
+
+#[cfg(feature = "storage-local")]
+async fn handle_upload_object(
+    req: HttpRequest,
+    user: UserContext,
+    key: web::Path<String>,
+    upload: web::Data<StorageUploadEndpoint>,
+    storage: web::Data<StorageRegistry>,
+) -> actix_web::Result<HttpResponse> {
+    let Some(view) = &upload.object_references_view else {
+        return Ok(HttpResponse::NotFound().finish());
+    };
+    if !upload.require_auth || upload.roles.is_empty() {
+        return Err(actix_web::error::ErrorServiceUnavailable("object authorization unavailable"));
+    }
+    if let Err(response) = authorize_upload(Some(user), &upload) {
+        return Ok(response);
+    }
+
+    let path = sanitize_requested_path(&key.into_inner())?;
+    let object = resolve_object_path("", &path)?;
+    let referenced = storage_key_is_listed(&req, view, &object).await?;
+    if req.method() == actix_web::http::Method::DELETE {
+        if !upload.key_prefix.is_empty()
+            && !object.as_str().strip_prefix(upload.key_prefix.as_str()).is_some_and(|tail| tail.starts_with('/'))
+        {
+            return Ok(HttpResponse::NotFound().finish());
+        }
+        if referenced {
+            return Ok(errors::error_response(
+                StatusCode::CONFLICT,
+                "storage_object_in_use",
+                "The uploaded file is attached to a record",
+            ));
+        }
+        storage
+            .delete_object(&upload.backend, object.as_str())
+            .map_err(actix_web::error::ErrorInternalServerError)?;
+        return Ok(HttpResponse::NoContent().finish());
+    }
+    if !referenced {
+        return Ok(HttpResponse::NotFound().finish());
+    }
+    serve_local_object(&req, &storage, &upload.backend, &object, true, StaticCacheProfile::NoStore)
 }
 
 #[cfg(feature = "storage-local")]
@@ -1184,22 +1239,40 @@ async fn serve_public_request(
     }
 
     let object_path = resolve_object_path(&mount.key_prefix, &relative_path)?;
-    if let Some(view) = &mount.public_keys_view {
-        let db = req.app_data::<web::Data<crate::db::DbPool>>()
-            .ok_or_else(|| actix_web::error::ErrorServiceUnavailable("download authorization unavailable"))?;
-        // Also validate programmatically constructed mounts before interpolating SQL.
-        if view.is_empty() || !view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return Err(actix_web::error::ErrorInternalServerError("invalid download view"));
-        }
-        let sql = format!("SELECT 1 FROM {view} WHERE object_key = ? LIMIT 1");
-        if crate::db::query(&sql).bind(object_path.as_str()).fetch_optional(db.get_ref()).await
-            .map_err(|_| actix_web::error::ErrorServiceUnavailable("download authorization unavailable"))?.is_none()
-        {
-            return Ok(HttpResponse::NotFound().finish());
-        }
+    if let Some(view) = &mount.public_keys_view
+        && !storage_key_is_listed(&req, view, &object_path).await?
+    {
+        return Ok(HttpResponse::NotFound().finish());
     }
+    serve_local_object(
+        &req, &storage, &mount.backend, &object_path, mount.public_keys_view.is_some(), mount.cache,
+    )
+}
+
+#[cfg(feature = "storage-local")]
+async fn storage_key_is_listed(req: &HttpRequest, view: &str, key: &StorageKey) -> actix_web::Result<bool> {
+    let db = req.app_data::<web::Data<crate::db::DbPool>>()
+        .ok_or_else(|| actix_web::error::ErrorServiceUnavailable("object authorization unavailable"))?;
+    if view.is_empty() || !view.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(actix_web::error::ErrorInternalServerError("invalid storage reference view"));
+    }
+    let sql = format!("SELECT 1 FROM {view} WHERE object_key = ? LIMIT 1");
+    let listed = crate::db::query(&sql).bind(key.as_str()).fetch_optional(db.get_ref()).await
+        .map_err(|_| actix_web::error::ErrorServiceUnavailable("object authorization unavailable"))?;
+    Ok(listed.is_some())
+}
+
+#[cfg(feature = "storage-local")]
+fn serve_local_object(
+    req: &HttpRequest,
+    storage: &StorageRegistry,
+    backend: &str,
+    object_path: &StorageKey,
+    force_download: bool,
+    cache: StaticCacheProfile,
+) -> actix_web::Result<HttpResponse> {
     let filesystem_path = storage
-        .local_path_for(&mount.backend, &object_path)
+        .local_path_for(backend, object_path)
         .map_err(actix_web::error::ErrorInternalServerError)?;
     let metadata = match filesystem_path.symlink_metadata() {
         Ok(metadata) => metadata,
@@ -1216,7 +1289,7 @@ async fn serve_public_request(
 
     let mut named_file = NamedFile::open(&filesystem_path)?;
     // Only passive media may render inline on the application origin.
-    let as_download = mount.public_keys_view.is_some() || !matches!(named_file.content_type().essence_str(),
+    let as_download = force_download || !matches!(named_file.content_type().essence_str(),
         "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "text/plain");
     if as_download {
         let mut disposition = named_file.content_disposition().clone();
@@ -1224,10 +1297,10 @@ async fn serve_public_request(
         named_file = named_file.set_content_type(actix_web::mime::APPLICATION_OCTET_STREAM)
             .set_content_disposition(disposition);
     }
-    let mut response = named_file.into_response(&req);
+    let mut response = named_file.into_response(req);
     response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("sandbox; default-src 'none'"));
-    apply_cache_header(response.headers_mut(), mount.cache);
+    apply_cache_header(response.headers_mut(), cache);
     Ok(response)
 }
 
