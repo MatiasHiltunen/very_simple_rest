@@ -18,6 +18,8 @@ pub mod security;
 pub mod static_files;
 pub mod storage;
 pub mod tls;
+#[cfg(feature = "workflow")]
+pub mod workflow;
 
 #[cfg(feature = "codegen")]
 pub use vsr_codegen as compiler;

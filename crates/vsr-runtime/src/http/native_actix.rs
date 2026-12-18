@@ -27,6 +27,7 @@ use crate::{
 pub type ReadinessProbe = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Shared settings for the native Actix application server.
+#[derive(Clone)]
 pub struct NativeActixServerConfig {
     /// Address passed to Actix binding, including a port.
     pub bind_addr: String,
@@ -68,10 +69,64 @@ pub fn bind_native_actix_server<F>(
 where
     F: Fn(&mut web::ServiceConfig) + Clone + Send + 'static,
 {
+    let bind_addr = config.bind_addr.clone();
+    let workers = config.workers;
+    let tls = config.tls.clone();
+    let server = HttpServer::new(move || app_factory(config.clone(), configure.clone()));
+    let server = if let Some(workers) = workers {
+        server.workers(workers)
+    } else {
+        server
+    };
+    let server = if let Some(tls) = tls {
+        log::info!("Server listening on https://{bind_addr}");
+        server.bind_rustls_0_23(&bind_addr, tls)?
+    } else {
+        log::info!("Server listening on http://{bind_addr}");
+        server.bind(&bind_addr)?
+    };
+    let addresses = server.addrs();
+    Ok(BoundNativeActixServer {
+        server: server.run(),
+        addresses,
+    })
+}
+
+/// Bind a native EON service using the configured application transport.
+#[cfg(feature = "application")]
+pub async fn bind_native_server<F>(
+    mut config: NativeActixServerConfig,
+    configure: F,
+) -> std::io::Result<super::application::Application>
+where
+    F: Fn(&mut web::ServiceConfig) + Clone + Send + 'static,
+{
+    let addr = config.bind_addr.clone();
+    super::application::bind(&addr, config.workers, config.tls.take(), move || {
+        app_factory(config.clone(), configure.clone())
+    })
+    .await
+}
+
+fn app_factory<F>(
+    config: NativeActixServerConfig,
+    configure: F,
+) -> App<
+    impl actix_web::dev::ServiceFactory<
+        actix_web::dev::ServiceRequest,
+        Config = (),
+        Response = actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
+        Error = actix_web::Error,
+        InitError = (),
+    >,
+>
+where
+    F: Fn(&mut web::ServiceConfig) + Clone + Send + 'static,
+{
     let NativeActixServerConfig {
-        bind_addr,
-        workers,
-        tls,
+        bind_addr: _,
+        workers: _,
+        tls: _,
         runtime,
         security,
         openapi_json,
@@ -79,7 +134,7 @@ where
         readiness,
         readiness_check,
     } = config;
-    let server = HttpServer::new(move || {
+    {
         let runtime = runtime.clone();
         let security = security.clone();
         let openapi_json = openapi_json.clone();
@@ -143,24 +198,7 @@ where
                 }),
             )
             .configure(move |cfg| configure(cfg))
-    });
-    let server = if let Some(workers) = workers {
-        server.workers(workers)
-    } else {
-        server
-    };
-    let server = if let Some(tls) = tls {
-        log::info!("Server listening on https://{bind_addr}");
-        server.bind_rustls_0_23(&bind_addr, tls)?
-    } else {
-        log::info!("Server listening on http://{bind_addr}");
-        server.bind(&bind_addr)?
-    };
-    let addresses = server.addrs();
-    Ok(BoundNativeActixServer {
-        server: server.run(),
-        addresses,
-    })
+    }
 }
 
 /// Choose the native default bind address for HTTP or HTTPS.

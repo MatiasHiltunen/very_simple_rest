@@ -129,10 +129,8 @@ pub async fn check_auth_rate_limit<S: RateLimitStore>(
     }
 }
 
-/// Reusable handler wrapper for both transports. This default uses only the
-/// direct socket peer; forwarding headers and supplied identities cannot change
-/// the bucket. Proxy-aware consumers must explicitly resolve trust before using
-/// `check_auth_rate_limit`. Place outside extraction to charge malformed attempts.
+/// Use the transport-verified client address, falling back to the socket peer.
+/// Place outside extraction to charge malformed attempts.
 pub fn rate_limit_authentication<S: RateLimitStore>(
     store: Arc<S>,
     scope: AuthRateLimitScope,
@@ -147,7 +145,9 @@ pub fn rate_limit_authentication<S: RateLimitStore>(
             match check_auth_rate_limit(
                 store.as_ref(),
                 scope,
-                request.peer_addr.map(|peer| peer.ip()),
+                request
+                    .client_ip
+                    .or_else(|| request.peer_addr.map(|peer| peer.ip())),
                 rule,
             )
             .await

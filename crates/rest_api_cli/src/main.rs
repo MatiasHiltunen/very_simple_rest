@@ -153,9 +153,9 @@ enum Commands {
 
     /// Build a server binary directly from a `.eon` service
     Build {
-        /// Path to the `.eon` service file
+        /// Service file. Defaults to --config or the only .eon file here.
         #[arg(value_name = "FILE")]
-        input: PathBuf,
+        input: Option<PathBuf>,
 
         /// Output binary path or directory override; otherwise `.eon` build settings or the service directory default is used
         #[arg(short, long, value_name = "PATH")]
@@ -1978,6 +1978,10 @@ async fn run_cli() -> Result<()> {
         } => {
             println!("{}", "Building server binary...".green().bold());
             let include_builtin_auth = include_builtin_auth(*with_auth, *without_auth);
+            let input = input
+                .as_deref()
+                .or(config_path.as_deref())
+                .ok_or_else(|| anyhow!("build requires a single .eon file or --config"))?;
             commands::server::build_server_binary_with_defaults(
                 input,
                 output.as_deref(),
@@ -2961,6 +2965,46 @@ async fn prepare_serve_environment(
 ) -> Result<Option<String>> {
     let env_path =
         commands::env::default_env_path(Some(input)).map_err(|error| anyhow!(error.to_string()))?;
+    let local_setup = rest_macro_core::compiler::load_service_from_path(input)
+        .map_err(|e| anyhow!(e.to_string()))?
+        .workflow
+        .is_some_and(|w| w.local_setup);
+    if local_setup && include_builtin_auth {
+        // Never bootstrap an operator-supplied database. Local first run is
+        // opt-in and creates fresh keys in an owner-only file, without prompts.
+        let local = cli_database_url.is_none() && load_database_url_from_env()?.is_none();
+        if local && !env_path.exists() {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts.open(&env_path)?;
+            for name in ["JWT_SECRET", "VSR_WORKFLOW_KEY"] {
+                if rest_macro_core::secret::load_optional_secret_from_env_or_file(name, name)?
+                    .is_none()
+                {
+                    writeln!(file, "{name}={}", hex::encode(rand::random::<[u8; 32]>()))?;
+                }
+            }
+            file.sync_all()?;
+        }
+        if env_path.exists() {
+            commands::env::load_env_file(&env_path).map_err(|e| anyhow!(e.to_string()))?;
+        }
+        if local && load_database_url_from_env()?.is_none() {
+            let url = rest_macro_core::database::resolve_database_url(
+                &commands::db::database_url_from_service_config(input)?,
+                &rest_macro_core::database::service_base_dir_from_config_path(input),
+            );
+            commands::migrate::apply_setup_migrations(&url, Some(input)).await?;
+            commands::setup::ensure_local_admin(&url, input).await?;
+        }
+        return load_database_url_from_env();
+    }
     if env_path.exists() {
         commands::env::load_env_file(&env_path).map_err(|error| anyhow!(error.to_string()))?;
         println!(

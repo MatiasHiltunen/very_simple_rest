@@ -75,7 +75,7 @@ impl Drop for AxumServerHandle {
     }
 }
 
-/// Opt-in Axum HTTP/HTTPS implementation, running on the caller's Tokio runtime.
+/// Axum HTTP/HTTPS implementation with optional dedicated worker threads.
 #[derive(Debug)]
 pub struct AxumHttpServer;
 
@@ -88,17 +88,13 @@ impl HttpServer for AxumHttpServer {
         routes: Vec<(HttpMethod, String, Handler)>,
     ) -> VsrResult<Self::Handle> {
         validate_configuration(&config, &middleware)?;
-        if config.workers.is_some() {
-            return Err(VsrError::Other(
-                "Axum uses the caller's Tokio runtime; workers is Actix-only".into(),
-            ));
-        }
         let routes = Arc::new(RouteTable::from_routes(routes)?);
         let tls = config.tls.as_ref().map(load_tls).transpose()?;
         let readiness = config.readiness.clone();
         let state = AppState {
             routes,
             readiness: readiness.clone(),
+            trusted_proxies: middleware.trusted_proxies.clone(),
             max_body_bytes: config.max_body_bytes,
         };
         let mut app = Router::new()
@@ -122,27 +118,33 @@ impl HttpServer for AxumHttpServer {
         let inner = axum_server::Handle::new();
         let (completed, completion) = tokio::sync::watch::channel(false);
         let guard = ReadinessGuard(readiness.clone(), completed);
-        let task = if let Some(tls) = tls {
-            let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls));
-            let server = axum_server::from_tcp_rustls(listener, tls)
-                .map_err(VsrError::Io)?
-                .handle(inner.clone());
-            tokio::spawn(async move {
-                let _guard = guard;
-                server
-                    .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+        let control = inner.clone();
+        let run = async move {
+            let _guard = guard;
+            let make = app.into_make_service_with_connect_info::<SocketAddr>();
+            if let Some(tls) = tls {
+                let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls));
+                axum_server::from_tcp_rustls(listener, tls)?
+                    .handle(control)
+                    .serve(make)
                     .await
+            } else {
+                axum_server::from_tcp(listener)?
+                    .handle(control)
+                    .serve(make)
+                    .await
+            }
+        };
+        let task = if let Some(workers) = config.workers {
+            tokio::task::spawn_blocking(move || {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(workers)
+                    .enable_all()
+                    .build()?
+                    .block_on(run)
             })
         } else {
-            let server = axum_server::from_tcp(listener)
-                .map_err(VsrError::Io)?
-                .handle(inner.clone());
-            tokio::spawn(async move {
-                let _guard = guard;
-                server
-                    .serve(app.into_make_service_with_connect_info::<SocketAddr>())
-                    .await
-            })
+            tokio::spawn(run)
         };
         // Own the stop signal before awaiting startup so cancellation cannot
         // detach a bound server from its caller.
@@ -184,6 +186,7 @@ impl HttpServer for AxumHttpServer {
 #[derive(Clone)]
 struct AppState {
     routes: Arc<RouteTable>,
+    trusted_proxies: Vec<std::net::IpAddr>,
     readiness: Readiness,
     max_body_bytes: usize,
 }
@@ -203,9 +206,9 @@ async fn dispatch(State(state): State<AppState>, req: Request) -> Response {
     let body = match to_bytes(body, state.max_body_bytes).await {
         Ok(body) => body,
         Err(error) => {
-            let too_large = error
-                .source()
-                .is_some_and(<dyn std::error::Error + 'static>::is::<http_body_util::LengthLimitError>);
+            let too_large = error.source().is_some_and(
+                <dyn std::error::Error + 'static>::is::<http_body_util::LengthLimitError>,
+            );
             return envelope_to_response(ResponseEnvelope::error(
                 if too_large { 413 } else { 400 },
                 "Invalid request body",
@@ -221,7 +224,14 @@ async fn dispatch(State(state): State<AppState>, req: Request) -> Response {
         peer,
     );
     let response = match context {
-        Ok(context) => transport::dispatch(&state.routes, &state.readiness, context).await,
+        Ok(mut context) => {
+            context.client_ip = crate::security::resolve_client_ip(
+                context.peer_addr,
+                &context.headers,
+                &state.trusted_proxies,
+            );
+            transport::dispatch(&state.routes, &state.readiness, context).await
+        }
         Err(response) => *response,
     };
     envelope_to_response(response)

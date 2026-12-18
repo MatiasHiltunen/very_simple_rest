@@ -2244,6 +2244,7 @@ fn parses_row_policies_from_eon() {
             clients: ClientsConfig::default(),
             logging: LoggingConfig::default(),
             runtime: RuntimeConfig::default(),
+        workflow: None,
             security: SecurityConfig::default(),
             tls: TlsConfig::default(),
             enums: Vec::new(),

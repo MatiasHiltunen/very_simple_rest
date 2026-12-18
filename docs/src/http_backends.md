@@ -8,13 +8,18 @@
 together without changing handlers. An Axum-only runtime consumer does not
 depend on Actix. The contract-only build enables neither framework.
 
-This is an incremental transport milestone of the architecture migration.
-`vsr serve` now binds its native Actix server through
-`vsr-runtime::http::native_actix`, which owns the common middleware, telemetry,
-health and documentation endpoints, worker selection, and HTTP/TLS binding.
-The CLI still supplies service-specific auth, API, storage, and static routes.
-Generated applications and those native handlers still use their established
-Actix paths. No CLI `--http-backend` switch is provided yet.
+`vsr serve` and generated release binaries default to Axum. Both use the
+`application` feature and `http::application::bind`. Set `VSR_HTTP_BACKEND=actix`
+to select the legacy listener. Unknown values fail startup. `VSR_HTTP_WORKERS`
+configures the number of handler workers.
+
+Axum owns the socket, Rustls, HTTP/2 and shutdown. Existing EON handlers and
+middleware run as in-process Actix services on worker-local executors. The bridge
+preserves the socket peer, repeated headers and streaming request/response
+bodies. Each worker admits up to 128 active requests and a bounded queue of 64.
+Overload returns HTTP 503. There is no second listener. This retains native and
+generated auth, CRUD, storage, documentation, static files and telemetry while
+the routes move to the shared handler API. An EON build still links Actix.
 
 ## Embedding Example
 
@@ -27,8 +32,8 @@ cargo run -p vsr-runtime --no-default-features --features http-axum --example ht
 
 Each invocation prints its loopback URL on an OS-assigned port. The example
 sets readiness after initialization and drains the server on Ctrl-C. In a
-both-enabled build the example defaults to Actix unless Axum is explicitly
-selected. A selected backend that was not compiled in is an error.
+both-enabled build the example selects Axum by default. A selected backend
+that was not compiled in is an error.
 
 Application code calls `ActixHttpServer::serve` or `AxumHttpServer::serve` with
 the same route registrations. Dependency state can be captured by `make_handler`
@@ -150,10 +155,11 @@ the transport to stop immediately and cancel active handlers. The embedding
 application owns OS signals and Tokio runtime initialization. Actix does not
 install its own signal handlers in this adapter.
 
-An explicit `workers` value is Actix-specific. Axum runs on the caller's Tokio
-executor and rejects this setting; it is not silently interpreted as an executor
-thread count. Both adapters reject nonempty `trusted_proxies` until verified
-forwarded client identity is implemented. Raw forwarding headers are not trusted.
+For library embedding, `workers` selects an explicit thread count. Axum
+uses a dedicated Tokio runtime when set and otherwise shares the caller's runtime.
+Both adapters preserve `peer_addr` and set `client_ip` using the same trusted-hop
+resolver. Set `trusted_proxies` to exact unicast addresses. Absent trust, malformed
+headers or conflicting chains all fall back to the direct peer.
 
 The HTTP identity type aliases `auth::AuthenticatedIdentity`. This unifies the
 data model but does not automatically authenticate a request. Unwrapped handlers
@@ -282,19 +288,16 @@ Max-Age=0. It does not require a valid, unexpired JWT.
 This is stateless presentation, not server-side session storage or per-token
 revocation. A copied bearer token remains valid after logout until expiry or an
 account-state change. Real HTTP tests prove cross-transport presentation and
-CSRF behavior, not browser SameSite/Secure enforcement. Full route extraction,
-installation and native/generated Axum selection still remain. See
+CSRF behavior, not browser SameSite/Secure enforcement. Full route extraction remains in progress. See
 `docs/reviews/2026-09-11-session-migration-proof.md`.
 
 ## Shared Authentication Admission
 
 `auth::admission` (feature `auth-builtin`) supplies `check_auth_rate_limit` and the
 `rate_limit_authentication` handler wrapper for login and registration. The
-wrapper uses the direct socket IP, ignoring forwarding headers and supplied
-identities. A missing peer shares an `unknown` bucket. Proxy-aware consumers must
-explicitly resolve a trusted chain before calling the check function. Native
-Actix retains its existing trusted-proxy resolver; the neutral transports still
-reject nonempty `MiddlewareConfig.trusted_proxies`.
+wrapper uses the verified client address and falls back to the socket peer.
+An absent address shares an `unknown` bucket. Only the transport evaluates
+forwarding headers and the configured proxy list.
 
 `rate_limit::MemoryRateLimitStore` is a mutex-serialized sliding window with
 monotonic expiry and independent login/register keys. Successful and unsuccessful
@@ -437,8 +440,7 @@ field validation remains 400. The database unique constraint arbitrates concurre
 normalized registrations; errors and cancellation roll back the entire account
 and token transaction. Registration rate limits now delegate to shared admission.
 
-This registration milestone does not install production Axum routes. The
-infrastructure bridge still links Actix. Mail acceptance is still not atomic with
+The infrastructure bridge still links Actix. Mail acceptance is still not atomic with
 commit, duplicate/timing responses still disclose account existence, and the caller
 must control registration exposure and abuse. See the local proof and remaining
 gates in `docs/reviews/2026-09-08-registration-migration-proof.md`.
@@ -486,8 +488,7 @@ Admin creation and authenticated verification resend are covered below; dashboar
 rendering remains in the native facade. These are global administrators, not
 tenant-scoped admin roles. No new last-administrator protection or audit/outbox
 policy is introduced.
-The bridge still links Actix; production route extraction, streaming and native/
-generated Axum backend selection remain incomplete. Actix stays the default.
+The application bridge still links Actix while route extraction continues.
 
 ## Shared Provisioning
 
@@ -547,8 +548,7 @@ configured JSON body limit and accepts only JSON for writes. Lists support
 default/maximum limits, `limit`, `offset`, ID cursors, ID and text equality
 filters, and case-insensitive text contains filters. Text sorting and `__in`
 filters are still unsupported in the preview. Leave the variable unset for the
-established native behavior. This is a migration proof,
-not general native or generated Axum selection.
+established native behavior. Listener selection is independent of this preview.
 
 The new `vsr-runtime::http` surface is still under construction. Consumers of
 its previous scaffold must adapt to these changes:

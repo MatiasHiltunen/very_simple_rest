@@ -77,6 +77,7 @@ pub fn load_derive_service_from_path(path: &Path) -> syn::Result<ServiceSpec> {
         clients: crate::ClientsConfig::default(),
         logging: LoggingConfig::default(),
         runtime: RuntimeConfig::default(),
+        workflow: None,
         security: vsr_runtime::security::SecurityConfig::default(),
         tls: TlsConfig::default(),
     })

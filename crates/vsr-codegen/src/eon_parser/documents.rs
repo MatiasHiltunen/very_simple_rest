@@ -42,6 +42,8 @@ pub(super) struct ServiceDocument {
     #[serde(default)]
     pub(super) runtime: Option<RuntimeDocument>,
     #[serde(default)]
+    pub(super) workflow: Option<vsr_schema_doc::WorkflowDocument>,
+    #[serde(default)]
     pub(super) storage: Option<StorageDocument>,
     #[serde(default)]
     pub(super) authorization: Option<AuthorizationDocument>,

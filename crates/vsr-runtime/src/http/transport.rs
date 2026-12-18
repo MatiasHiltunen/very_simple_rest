@@ -18,9 +18,13 @@ pub(super) fn validate_configuration(
             "worker count and shutdown timeout must be positive",
         ));
     }
-    if !middleware.trusted_proxies.is_empty() {
+    if middleware
+        .trusted_proxies
+        .iter()
+        .any(|ip| ip.is_unspecified() || ip.is_multicast())
+    {
         return Err(invalid(
-            "verified forwarded client IPs are not yet implemented; trusted_proxies is unsupported",
+            "trusted_proxies must contain individual unicast addresses",
         ));
     }
     let mut headers = HeaderFields::default();
@@ -138,6 +142,7 @@ pub(super) fn request_context(
         raw_query: query.to_owned(),
         matched_route: None,
         peer_addr,
+        client_ip: peer_addr.map(|addr| addr.ip()),
         path_params: HashMap::new(),
         query_params: parse_query_string(query),
         headers,

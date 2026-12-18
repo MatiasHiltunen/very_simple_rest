@@ -33,10 +33,10 @@ mod demo {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend = std::env::args().nth(1).unwrap_or_else(|| {
-        if cfg!(feature = "http-actix") {
-            "actix"
-        } else {
+        if cfg!(feature = "http-axum") {
             "axum"
+        } else {
+            "actix"
         }
         .to_owned()
     });

@@ -146,6 +146,11 @@ pub async fn run_setup_for_serve(
     Ok(())
 }
 
+pub async fn ensure_local_admin(database_url: &str, input: &Path) -> Result<()> {
+    let pool = connect_database(database_url, Some(input)).await?;
+    ensure_admin_user(database_url, Some(input), &pool, true, true).await
+}
+
 async fn ensure_admin_user(
     database_url: &str,
     config_path: Option<&Path>,

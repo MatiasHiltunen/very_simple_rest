@@ -130,3 +130,4 @@ export type * from './TlsDocument';
 export type * from './TrustedProxiesDocument';
 export type * from './TsClientAutomationDocument';
 export type * from './TsClientDocument';
+export type * from './WorkflowDocument';

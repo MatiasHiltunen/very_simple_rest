@@ -59,6 +59,7 @@ pub(super) struct LoadedService {
     pub(super) include_path: String,
 }
 
+mod private_file;
 mod documents;
 use self::documents::*;
 
@@ -144,6 +145,18 @@ fn load_service_document(path: &Path, span: Span) -> syn::Result<LoadedService> 
             "service config must contain at least one resource",
         ));
     }
+    if let Some(workflow) = &document.workflow {
+        if resources.iter().any(|r| r.api_name() == "workflow" || r.db != vsr_runtime::model::DbBackend::Sqlite)
+            || !matches!(database.engine, vsr_runtime::database::DatabaseEngine::Sqlx) {
+            return Err(syn::Error::new(span, "workflow requires SQLx SQLite and reserves the workflow route"));
+        }
+        let root = absolute_path.canonicalize().map_err(|e| syn::Error::new(span, e))?;
+        let root = root.parent().ok_or_else(|| syn::Error::new(span,"invalid workflow root"))?;
+        for name in [&workflow.script,&workflow.data,&workflow.asset] {
+            private_file::resolve(root,name,static_mounts.iter().map(|mount|Path::new(&mount.resolved_dir)))
+                .map_err(|e| syn::Error::new(span,format!("workflow file {name}: {e}")))?;
+        }
+    }
     apply_service_read_access_defaults(&mut resources, &security);
     // Propagate per-service security limits into each resource's list config
     // so the codegen can embed them as constants without needing a ServiceSpec reference.
@@ -158,6 +171,7 @@ fn load_service_document(path: &Path, span: Span) -> syn::Result<LoadedService> 
     Ok(LoadedService {
         service: ServiceSpec {
             module_ident,
+            workflow: document.workflow,
             enums,
             resources,
             authorization,

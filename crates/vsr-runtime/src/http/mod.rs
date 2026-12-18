@@ -17,7 +17,7 @@
 //! - [`MiddlewareConfig`] supplies configuration for framework-agnostic
 //!   middleware logic (CORS, security headers and compression).
 //!   Framework adapters apply it via their native layer/middleware model.
-//!   Trusted proxies are rejected until verified forwarding is implemented.
+//!   Only configured trusted proxy hops participate in client identification.
 //!
 //! **No framework types cross this boundary.** No `actix_web::HttpRequest`,
 //! no `axum::Router`, no `tower::Layer` appears in the public API here.
@@ -41,6 +41,16 @@ pub use actix_adapter::ActixHttpServer;
 pub mod axum_adapter;
 #[cfg(feature = "http-axum")]
 pub use axum_adapter::AxumHttpServer;
+
+/// Default transport when both implementations are available.
+#[cfg(feature = "http-axum")]
+pub type DefaultHttpServer = AxumHttpServer;
+/// Fallback for embedders building the Actix-only profile.
+#[cfg(all(feature = "http-actix", not(feature = "http-axum")))]
+pub type DefaultHttpServer = ActixHttpServer;
+
+#[cfg(feature = "application")]
+pub mod application;
 
 mod headers;
 mod routes;
@@ -115,6 +125,8 @@ pub struct RequestContext {
     pub matched_route: Option<String>,
     /// Direct network peer. Forwarding headers never replace this value.
     pub peer_addr: Option<SocketAddr>,
+    /// Client resolved through explicitly trusted proxy hops, otherwise the direct peer.
+    pub client_ip: Option<std::net::IpAddr>,
     /// Path parameters extracted by the router (e.g. `{id}` → `"42"`).
     pub path_params: HashMap<String, String>,
     /// Query parameters. Multiple values per key are preserved.
@@ -238,8 +250,8 @@ pub struct ServerConfig {
     pub addr: SocketAddr,
     /// Optional TLS configuration (PEM certificate and key file paths).
     pub tls: Option<TlsConfig>,
-    /// Actix worker threads. Axum uses the caller's Tokio runtime and rejects
-    /// an explicit worker count rather than silently ignoring it.
+    /// Worker threads. Axum shares the caller's runtime when unset and
+    /// uses a dedicated Tokio runtime when explicitly configured.
     pub workers: Option<usize>,
     /// Maximum graceful drain duration, rounded up to whole seconds on Actix.
     pub shutdown_timeout: std::time::Duration,
@@ -342,8 +354,7 @@ pub struct MiddlewareConfig {
     pub cors: Option<CorsConfig>,
     /// Security header policy.
     pub security_headers: SecurityHeadersConfig,
-    /// Reserved for verified reverse-proxy forwarding. Both adapters currently
-    /// reject nonempty values instead of trusting raw forwarding headers.
+    /// Exact addresses of trusted proxies. Invalid chains fall back to the socket peer.
     pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 

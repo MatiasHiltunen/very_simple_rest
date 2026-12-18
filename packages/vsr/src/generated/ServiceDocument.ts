@@ -13,5 +13,6 @@ import type { SecurityDocument } from "./SecurityDocument";
 import type { StaticConfigDocument } from "./StaticConfigDocument";
 import type { StorageDocument } from "./StorageDocument";
 import type { TlsDocument } from "./TlsDocument";
+import type { WorkflowDocument } from "./WorkflowDocument";
 
-export type ServiceDocument = { module: string | null, enums: Array<EnumDocument>, mixins: Array<MixinDocument>, db: DbBackendDocument, database: DatabaseDocument | null, build: BuildDocument | null, clients: ClientsDocument | null, logging: LoggingDocument | null, runtime: RuntimeDocument | null, storage: StorageDocument | null, authorization: AuthorizationDocument | null, tls: TlsDocument | null, static: StaticConfigDocument | null, security: SecurityDocument, resources: Array<ResourceDocument>, };
+export type ServiceDocument = { module: string | null, enums: Array<EnumDocument>, mixins: Array<MixinDocument>, db: DbBackendDocument, database: DatabaseDocument | null, build: BuildDocument | null, clients: ClientsDocument | null, logging: LoggingDocument | null, runtime: RuntimeDocument | null, workflow: WorkflowDocument | null, storage: StorageDocument | null, authorization: AuthorizationDocument | null, tls: TlsDocument | null, static: StaticConfigDocument | null, security: SecurityDocument, resources: Array<ResourceDocument>, };

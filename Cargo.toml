@@ -57,7 +57,7 @@ serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-native-tls", "any", "derive", "chrono", "json", "uuid", "rust_decimal"] }
 serde_json = "1.0"
 base64 = "0.23.1"
-jsonwebtoken = { version = "11.0.0", default-features = false, features = ["use_pem", "aws_lc_rs"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 bcrypt = "0.19"
 chrono = { version = "0.4", features = ["serde"] }
 rust_decimal = "1.40"
@@ -77,11 +77,12 @@ vsr_schema_doc = { path = "crates/vsr_schema_doc", version = "0.2.0" }
 log = "0.4"
 env_logger = "0.11"
 tracing = "0.1"
-metrics = "0.24"
+metrics = "0.25"
 actix-cors = "0.7"
 actix-files = "0.7.6"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-turso = "0.7.2"
+# The optional full-text engine fails to build on stable aarch64 with 0.8.4.
+turso = { version = "0.8.4", default-features = false, features = ["mimalloc"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-native-tls"] }
 sha2 = "0.11.0"
@@ -139,6 +140,7 @@ dotenvy.workspace = true
 [features]
 default = ["sqlite", "macros"]
 macros = ["dep:rest_macro"]
+workflow = ["rest_macro_core/workflow"]
 sqlite = ["sqlx/sqlite", "rest_macro_core/sqlite"]
 postgres = ["sqlx/postgres", "rest_macro_core/postgres"]
 mysql = ["sqlx/mysql", "sqlx/mysql-rsa", "rest_macro_core/mysql"]

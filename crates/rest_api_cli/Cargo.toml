@@ -43,10 +43,10 @@ tokio = { version = "1", features = ["full"] }
 anyhow = "1.0"
 thiserror = "2.0"
 dotenvy.workspace = true
-rest_macro_core = { workspace = true, features = ["codegen"] }
+rest_macro_core = { workspace = true, features = ["codegen", "workflow"] }
 vsr-core = { workspace = true, features = ["telemetry"] }
 vsr-ops.workspace = true
-vsr-runtime = { workspace = true, features = ["http-actix", "native-sqlx"] }
+vsr-runtime = { workspace = true, features = ["application", "native-sqlx"] }
 vsr_schema_doc.workspace = true
 bcrypt.workspace = true
 serde.workspace = true
@@ -77,7 +77,7 @@ percent-encoding = "2"
 jsonwebtoken.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [lib]
 name = "vsra"

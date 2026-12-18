@@ -236,7 +236,7 @@ async fn eon_security_config_applies_headers_request_limits_and_auth_settings() 
     validation.set_required_spec_claims(&["exp", "iss", "aud"]);
     let token = decode::<TokenClaims>(
         &token_body.token,
-        &DecodingKey::from_secret(b"security-test-secret"),
+        &DecodingKey::from_secret(b"security-test-secret").expect("valid test key"),
         &validation,
     )
     .expect("token should match configured issuer and audience");

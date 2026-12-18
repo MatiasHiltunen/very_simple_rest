@@ -46,13 +46,51 @@ fn echo() -> Handler {
         ResponseEnvelope::json(json!({
             "method": ctx.method.to_string(), "path": ctx.path, "query": ctx.query_params,
             "raw_query": ctx.raw_query, "params": ctx.path_params, "route": ctx.matched_route,
-            "peer": ctx.peer_addr.map(|a| a.ip().to_string()), "id": ctx.request_id,
+            "client": ctx.client_ip, "peer": ctx.peer_addr.map(|a| a.ip().to_string()), "id": ctx.request_id,
             "opaque": ctx.headers.get("x-opaque").map(|v| v.to_vec()),
             "repeated": ctx.headers.get_all("x-repeated").map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>(),
             "body_len": ctx.body.map_or(0, |b| b.len()),
             "encoding": ctx.headers.get("content-encoding").map(|v| String::from_utf8_lossy(v).into_owned()),
         }))
     })
+}
+
+async fn forwarded<B: Backend>() {
+    for trusted in [false, true] {
+        let mut cfg = config::<B>();
+        cfg.workers = Some(1);
+        let mut middleware = MiddlewareConfig::default();
+        if trusted {
+            middleware.trusted_proxies =
+                vec!["127.0.0.1".parse().unwrap(), "192.0.2.3".parse().unwrap()];
+        }
+        let server = B::serve(
+            cfg,
+            middleware,
+            vec![(HttpMethod::Get, "/inspect".into(), echo())],
+        )
+        .await
+        .unwrap();
+        for conflicting in [false, true] {
+            let mut req = client()
+                .get(format!("http://{}/inspect", server.addresses()[0]))
+                .header("x-forwarded-for", "198.51.100.1, 192.0.2.2, 192.0.2.3");
+            if conflicting {
+                req = req.header("forwarded", "for=192.0.2.4");
+            }
+            let response: Value = req.send().await.unwrap().json().await.unwrap();
+            assert_eq!(response["peer"], "127.0.0.1");
+            assert_eq!(
+                response["client"],
+                if trusted && !conflicting {
+                    "192.0.2.2"
+                } else {
+                    "127.0.0.1"
+                }
+            );
+        }
+        B::shutdown(server).await.unwrap();
+    }
 }
 
 async fn encoding<B: Backend>() {
@@ -656,7 +694,7 @@ async fn invalid_startup<B: Backend>() {
     };
     assert!(B::serve(config::<B>(), bad_cors, vec![]).await.is_err());
     let unsupported = MiddlewareConfig {
-        trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
+        trusted_proxies: vec!["0.0.0.0".parse().unwrap()],
         ..Default::default()
     };
     assert!(B::serve(config::<B>(), unsupported, vec![]).await.is_err());
@@ -743,6 +781,10 @@ macro_rules! backend_tests {
     ($module:ident, $backend:ty) => {
         mod $module {
             use super::*;
+            #[tokio::test]
+            async fn verified_proxy_chain() {
+                forwarded::<$backend>().await;
+            }
             #[tokio::test]
             async fn request_encoding() {
                 encoding::<$backend>().await;

@@ -55,6 +55,8 @@ pub struct ServiceDocument {
     #[serde(default)]
     pub runtime: Option<RuntimeDocument>,
     #[serde(default)]
+    pub workflow: Option<WorkflowDocument>,
+    #[serde(default)]
     pub storage: Option<StorageDocument>,
     #[serde(default)]
     pub authorization: Option<AuthorizationDocument>,
@@ -497,6 +499,16 @@ pub enum BuildLtoDocument {
 pub enum BuildLtoModeDocument {
     Thin,
     Fat,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowDocument {
+    pub script: String,
+    pub data: String,
+    pub asset: String,
+    #[serde(default)]
+    pub local_setup: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -1363,6 +1375,8 @@ pub struct ServiceInputDocument {
     #[serde(default)]
     pub runtime: Option<RuntimeDocument>,
     #[serde(default)]
+    pub workflow: Option<WorkflowDocument>,
+    #[serde(default)]
     pub storage: Option<StorageDocument>,
     #[serde(default)]
     pub authorization: Option<AuthorizationDocument>,
@@ -1632,6 +1646,7 @@ pub fn normalize_input_document(input: ServiceInputDocument) -> Result<ServiceDo
         clients: input.clients,
         logging: input.logging,
         runtime: input.runtime,
+        workflow: input.workflow,
         storage: input.storage,
         authorization: input.authorization,
         tls: input.tls,

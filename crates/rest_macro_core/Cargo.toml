@@ -15,6 +15,7 @@ categories.workspace = true
 readme = "README.md"
 
 [features]
+workflow = ["dep:rquickjs", "dep:ring", "tokio/rt"]
 default = []
 codegen = ["dep:vsr-codegen"]
 sqlite = ["sqlx/sqlite", "vsr-runtime/sqlite"]
@@ -25,6 +26,8 @@ auth-email = ["dep:lettre", "dep:reqwest"]
 storage-local = ["vsr-runtime/storage-local"]
 
 [dependencies]
+rquickjs = { version = "0.15", optional = true }
+ring = { version = "0.17", optional = true }
 vsr-core.workspace = true
 vsr-codegen = { workspace = true, optional = true }
 vsr-runtime = { workspace = true, features = ["auth-builtin", "logging-env", "tls", "static-actix", "actix-security", "database-sqlx"] }

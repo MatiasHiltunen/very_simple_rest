@@ -288,7 +288,37 @@ This emits:
 - `migrations/0000_auth.sql` with built-in auth enabled by default
 - `migrations/0001_service.sql`
 
-If you want a standalone binary directly from the same contract, build it:
+A single EON file in the current directory is discovered by `vsr serve` and
+`vsr build --release`. An explicit file or `--config` selects the contract when
+there are several. The default listener is Axum. Set `VSR_HTTP_BACKEND=actix`
+to use the compatibility listener. A cached build can update its default binary
+and bundle if both still match the SHA-256 receipt. Edited files and outputs
+from an unrelated build require `--force` or a separate output directory.
+
+An optional `workflow` block specifies private `script`, `data` and `asset`
+paths relative to the EON file. The compiler rejects files under static mounts.
+With SQLx SQLite and built-in auth, `POST /api/workflow/{operation}` runs trusted
+project JavaScript with a JSON command, the authenticated user and server time.
+The script returns `{status,body}`. A 2xx response commits its document changes.
+The runtime exposes JSON document storage, participant lookup, hashing, Ed25519
+signatures and scoped AES-GCM asset downloads. There are no filesystem, SQL
+string or network bindings. Only run trusted project scripts. They can read
+all workflow data and sign or disclose it.
+
+The runtime supplies a read-only host report in `hostStatusJSON` from the
+operator-configured `VSR_WORKFLOW_STATUS_FILE` (maximum 64 KiB, JSON null on
+failure). The separate `localRehearsal` boolean is true only for native local
+setup on a literal loopback socket with no report configured. Generated servers
+always set it to false. Configure a report when proxying to a loopback listener.
+
+`local_setup: true` opts in to local migration and creation of a private `.env`
+when there is no database override. Provide `ADMIN_EMAIL` and `ADMIN_PASSWORD`
+in the environment to create the first organizer. Back up `VSR_WORKFLOW_KEY`
+separately. A release embeds all three inputs, so protect access to the build
+cache and executable. Deploy the adjacent bundle with an initialized database,
+`JWT_SECRET` and `VSR_WORKFLOW_KEY` (or their file equivalents).
+
+To build a standalone binary with an explicit input, run
 
 ```bash
 vsr build api.eon --release

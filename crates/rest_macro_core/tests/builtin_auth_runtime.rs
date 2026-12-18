@@ -1005,7 +1005,7 @@ async fn native_and_neutral_builtin_authentication_have_identical_live_policy() 
     validation.validate_aud = false;
     let valid_claims = jsonwebtoken::decode::<Value>(
         token,
-        &jsonwebtoken::DecodingKey::from_secret(&fixture.key),
+        &jsonwebtoken::DecodingKey::from_secret(&fixture.key).expect("valid test key"),
         &validation,
     )
     .unwrap()
@@ -1025,7 +1025,7 @@ async fn native_and_neutral_builtin_authentication_have_identical_live_policy() 
         let altered = jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims,
-            &jsonwebtoken::EncodingKey::from_secret(&fixture.key),
+            &jsonwebtoken::EncodingKey::from_secret(&fixture.key).expect("valid test key"),
         )
         .unwrap();
         for url in &urls {
@@ -1040,7 +1040,7 @@ async fn native_and_neutral_builtin_authentication_have_identical_live_policy() 
     let wrong_signature = jsonwebtoken::encode(
         &jsonwebtoken::Header::default(),
         &valid_claims,
-        &jsonwebtoken::EncodingKey::from_secret(b"different-test-key"),
+        &jsonwebtoken::EncodingKey::from_secret(b"different-test-key").expect("valid test key"),
     )
     .unwrap();
     for url in &urls {

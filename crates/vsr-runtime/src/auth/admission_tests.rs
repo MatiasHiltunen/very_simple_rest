@@ -39,6 +39,7 @@ fn request(peer: Option<&str>) -> RequestContext {
         path: "/auth/login".into(),
         raw_query: String::new(),
         matched_route: None,
+        client_ip: None,
         peer_addr: peer.map(|peer| peer.parse().unwrap()),
         path_params: HashMap::new(),
         query_params: HashMap::new(),

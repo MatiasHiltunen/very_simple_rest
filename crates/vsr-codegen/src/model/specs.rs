@@ -141,6 +141,7 @@ pub struct ServiceSpec {
     pub clients: ClientsConfig,
     pub logging: LoggingConfig,
     pub runtime: RuntimeConfig,
+    pub workflow: Option<vsr_schema_doc::WorkflowDocument>,
     pub security: SecurityConfig,
     pub tls: TlsConfig,
 }

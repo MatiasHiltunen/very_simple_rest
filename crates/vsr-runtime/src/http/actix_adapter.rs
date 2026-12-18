@@ -98,6 +98,7 @@ impl HttpServer for ActixHttpServer {
             let state = web::Data::new(State {
                 routes,
                 readiness: readiness.clone(),
+                trusted_proxies: middleware.trusted_proxies.clone(),
             });
             let mut server = actix_web::HttpServer::new(move || {
                 App::new()
@@ -159,6 +160,7 @@ impl HttpServer for ActixHttpServer {
 
 struct State {
     routes: Arc<RouteTable>,
+    trusted_proxies: Vec<std::net::IpAddr>,
     readiness: Readiness,
 }
 
@@ -178,7 +180,14 @@ async fn dispatch(
     };
     let context = request_context_from_actix(&req, body);
     let response = match context {
-        Ok(context) => transport::dispatch(&state.routes, &state.readiness, context).await,
+        Ok(mut context) => {
+            context.client_ip = crate::security::resolve_client_ip(
+                context.peer_addr,
+                &context.headers,
+                &state.trusted_proxies,
+            );
+            transport::dispatch(&state.routes, &state.readiness, context).await
+        }
         Err(response) => response,
     };
     envelope_to_response(response)
@@ -446,7 +455,7 @@ mod tests {
                 .is_err()
         );
         let middleware = MiddlewareConfig {
-            trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
+            trusted_proxies: vec!["0.0.0.0".parse().unwrap()],
             ..Default::default()
         };
         assert!(

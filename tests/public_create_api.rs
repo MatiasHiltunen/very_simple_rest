@@ -169,7 +169,7 @@ fn issue_token(user_id: i64, roles: &[&str], tenant_id: Option<i64>) -> String {
                 .as_secs()
                 + 3600) as usize,
         },
-        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
     )
     .expect("token should encode")
 }

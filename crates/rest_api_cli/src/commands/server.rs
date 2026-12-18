@@ -1,3 +1,5 @@
+mod outputs;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -139,6 +141,22 @@ pub fn build_server_binary_with_defaults(
     let bundle_output =
         resolve_bundle_output_path(input, &service, &resolved_output, output.is_some())?;
 
+    let managed = output.is_none();
+    let refresh = managed && outputs::unchanged(&build_root, &resolved_output, &bundle_output);
+    let force = force || refresh;
+    if !force
+        && (resolved_output.symlink_metadata().is_ok() || bundle_output.symlink_metadata().is_ok())
+    {
+        return Err(Error::Config(
+            "build output already exists or was edited (pass --force to replace it)".into(),
+        ));
+    }
+    let keep_receipt = managed
+        && (keep_build_dir
+            || !matches!(
+                service.build.artifacts.cache.cleanup,
+                BuildCacheCleanupStrategy::RemoveOnSuccess
+            ));
     build_server_binary_from_resolved(
         input,
         &resolved_output,
@@ -152,6 +170,9 @@ pub fn build_server_binary_with_defaults(
         keep_build_dir,
         force,
     )?;
+    if keep_receipt {
+        outputs::remember(&build_root, &resolved_output, &bundle_output).map_err(Error::Io)?;
+    }
     Ok(resolved_output)
 }
 
@@ -284,7 +305,11 @@ fn build_server_binary_from_resolved(
         "Copying built binary to".cyan().bold(),
         output.display()
     );
-    fs::copy(&binary_path, output).map_err(Error::Io)?;
+    // Replace the executable atomically. This avoids truncating a linked file
+    // and lets an already running instance retain its original executable.
+    let binary = tempfile::NamedTempFile::new_in(output.parent().unwrap_or_else(|| Path::new(".")))
+        .map_err(Error::Io)?;
+    fs::copy(&binary_path, binary.path()).map_err(Error::Io)?;
     println!(
         "{} {}",
         "Exporting runtime artifacts next to".cyan().bold(),
@@ -292,6 +317,9 @@ fn build_server_binary_from_resolved(
     );
     let artifact_dir =
         export_generated_runtime_artifacts(&emitted.project_dir, bundle_output, force)?;
+    binary
+        .persist(output)
+        .map_err(|error| Error::Io(error.error))?;
 
     if keep_build_dir {
         println!(
@@ -376,7 +404,7 @@ fn emit_server_project_inner(
         prepare_output_dir(output_dir, force)?;
     }
 
-    let input_content = fs::read_to_string(input).map_err(Error::Io)?;
+    let mut input_content = fs::read_to_string(input).map_err(Error::Io)?;
     let migration_sql = compiler::render_service_migration_sql(&service)
         .map_err(|error| Error::Config(format!("failed to render migration SQL: {error}")))?;
     let openapi_json = compiler::render_service_openapi_json(
@@ -395,6 +423,33 @@ fn emit_server_project_inner(
         &render_cargo_toml(&package_name, &service, backend)?,
     )?;
     write_generated_cargo_config(output_dir, &service)?;
+    if let Some(workflow) = &service.workflow {
+        if !include_builtin_auth {
+            return Err(Error::Config("workflow requires built-in auth".into()));
+        }
+        let root = service_base_dir_from_config_path(input);
+        // The build project is self-contained. Private sources are embedded in
+        // the executable, never exported into the public asset bundle.
+        let mut document =
+            vsr_schema_doc::parse_eon_document(&input_content).map_err(Error::Config)?;
+        let target = document
+            .workflow
+            .as_mut()
+            .ok_or_else(|| Error::Config("missing workflow".to_owned()))?;
+        for (source, path, output) in [
+            (&workflow.script, &mut target.script, "src/workflow.js"),
+            (&workflow.data, &mut target.data, "src/workflow.json"),
+            (&workflow.asset, &mut target.asset, "src/workflow.bin"),
+        ] {
+            let bytes = fs::read(root.join(source)).map_err(Error::Io)?;
+            let dest = output_dir.join(output);
+            if fs::read(&dest).ok().as_deref() != Some(&bytes) {
+                fs::write(dest, bytes).map_err(Error::Io)?;
+            }
+            *path = output.to_owned();
+        }
+        input_content = vsr_schema_doc::render_canonical_eon(&document).map_err(Error::Config)?;
+    }
     let generated_include_path = format!("../{eon_file_name}");
     write_file_if_changed(
         &output_dir.join("src/generated.rs"),
@@ -430,7 +485,10 @@ fn emit_server_project_inner(
             &auth_management_migration_sql(auth_backend(backend)),
         )?;
     }
-    let authored = input.parent().unwrap_or_else(|| Path::new(".")).join("migrations");
+    let authored = input
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("migrations");
     let generated_dir = output_dir.join("migrations");
     let mut migration_names = std::collections::BTreeSet::new();
     if authored.is_dir() {
@@ -442,7 +500,10 @@ fn emit_server_project_inner(
                 let contents = fs::read_to_string(entry.path()).map_err(Error::Io)?;
                 let target = generated_dir.join(entry.file_name());
                 if target.exists() && fs::read_to_string(&target).map_err(Error::Io)? != contents {
-                    return Err(Error::Config(format!("migration {} differs in the existing build directory; use a fresh build directory", target.display())));
+                    return Err(Error::Config(format!(
+                        "migration {} differs in the existing build directory; use a fresh build directory",
+                        target.display()
+                    )));
                 }
                 write_file_if_changed(&target, &contents)?;
                 migration_names.insert(entry.file_name());
@@ -450,7 +511,11 @@ fn emit_server_project_inner(
         }
     }
     if migration_names.is_empty() {
-        let name = if include_builtin_auth { "0002_service.sql" } else { "0001_service.sql" };
+        let name = if include_builtin_auth {
+            "0002_service.sql"
+        } else {
+            "0001_service.sql"
+        };
         write_file_if_changed(&generated_dir.join(name), &migration_sql)?;
         migration_names.insert(name.into());
     }
@@ -462,7 +527,10 @@ fn emit_server_project_inner(
         if entry.path().extension().and_then(|ext| ext.to_str()) == Some("sql")
             && !migration_names.contains(&entry.file_name())
         {
-            return Err(Error::Config(format!("unexpected cached migration {}; use a fresh build directory", entry.path().display())));
+            return Err(Error::Config(format!(
+                "unexpected cached migration {}; use a fresh build directory",
+                entry.path().display()
+            )));
         }
     }
 
@@ -523,15 +591,17 @@ fn export_generated_runtime_artifacts(
         }
     }
 
-    for entry in fs::read_dir(project_dir).map_err(Error::Io)? {
-        let entry = entry.map_err(Error::Io)?;
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) == Some("eon") {
-            fs::copy(&path, artifact_dir.join(entry.file_name())).map_err(Error::Io)?;
+    let service = load_emitted_service_spec(project_dir)?;
+    // The EON of an embedded workflow references build-only files.
+    if !service.as_ref().is_some_and(|s| s.workflow.is_some()) {
+        for entry in fs::read_dir(project_dir).map_err(Error::Io)? {
+            let entry = entry.map_err(Error::Io)?;
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("eon") {
+                fs::copy(&path, artifact_dir.join(entry.file_name())).map_err(Error::Io)?;
+            }
         }
     }
-
-    let service = load_emitted_service_spec(project_dir)?;
 
     let migrations = project_dir.join("migrations");
     if migrations.exists() {
@@ -1360,6 +1430,7 @@ edition = "2024"
 
 [dependencies]
 {actix_web_dependency}
+tokio = {{ version = "1", features = ["macros", "rt-multi-thread"] }}
 dotenvy = "0.15.7"
 serde = {{ version = "1", features = ["derive"] }}
 garde = {{ version = "=0.23.0", features = ["derive", "full", "rust_decimal"] }}
@@ -1442,9 +1513,9 @@ fn render_remote_runtime_dependency(feature_list: &str, version: &str) -> String
 fn render_vsr_runtime_dependency(service: &ServiceSpec) -> Result<String> {
     let tls_enabled = service.tls.is_enabled();
     let features = if tls_enabled {
-        ", features = [\"tls\"]"
+        ", features = [\"application\", \"tls\"]"
     } else {
-        ""
+        ", features = [\"application\"]"
     };
 
     let source = if let Ok(explicit_path) = std::env::var(LOCAL_DEP_PATH_ENV) {
@@ -1477,9 +1548,9 @@ fn render_vsr_runtime_dependency(service: &ServiceSpec) -> Result<String> {
 
 fn render_remote_vsr_runtime_dependency(tls_enabled: bool, version: &str) -> String {
     let features = if tls_enabled {
-        ", features = [\"tls\"]"
+        ", features = [\"application\", \"tls\"]"
     } else {
-        ""
+        ", features = [\"application\"]"
     };
     format!(
         "vsr-runtime = {{ git = \"{REPO_GIT_URL}\", tag = \"{RELEASE_TAG_PREFIX}{version}\", default-features = false{features} }}"
@@ -1487,6 +1558,17 @@ fn render_remote_vsr_runtime_dependency(tls_enabled: bool, version: &str) -> Str
 }
 
 fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth: bool) -> String {
+    let (workflow_setup, workflow_route) = if service.workflow.is_some() {
+        (
+            r#"    let workflow = very_simple_rest::core::workflow::Workflow::open(&pool,
+            include_str!("workflow.js").to_owned(), include_str!("workflow.json").to_owned(),
+            include_bytes!("workflow.bin").to_vec(), false).await?;
+"#,
+            "                    .configure(|cfg| very_simple_rest::core::workflow::Workflow::register(cfg, workflow.clone()))\n",
+        )
+    } else {
+        ("", "")
+    };
     let auth_config = if include_builtin_auth {
         "                    .configure(|cfg| very_simple_rest::core::auth::auth_api_routes_with_settings_and_limiter(cfg, server_pool.clone(), api_security.auth.clone(), auth_rate_limiter.clone()))\n"
     } else {
@@ -1498,7 +1580,11 @@ fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth
         ""
     };
     let has_create_limits = !service.security.rate_limits.create.is_empty();
-    let create_limit_data = if has_create_limits { ".app_data(auth_rate_limiter.clone())" } else { "" };
+    let create_limit_data = if has_create_limits {
+        ".app_data(auth_rate_limiter.clone())"
+    } else {
+        ""
+    };
     let auth_rate_limit_setup = if include_builtin_auth || has_create_limits {
         "    let auth_rate_limiter = web::Data::new(very_simple_rest::core::auth::AuthRateLimiter::default());\n"
     } else {
@@ -1527,12 +1613,11 @@ fn render_main_rs(service: &ServiceSpec, module_name: &str, include_builtin_auth
     } else {
         String::new()
     };
-    let server_bind = if service.tls.is_enabled() {
-        "    let server = server.bind_rustls_0_23(&bind_addr, rustls_config)?;\n\n    info!(\"Server listening on https://{}\", bind_addr);\n"
+    let listener_tls = if service.tls.is_enabled() {
+        "Some(rustls_config)"
     } else {
-        "    let server = server.bind(&bind_addr)?;\n\n    info!(\"Server listening on http://{}\", bind_addr);\n"
+        "None"
     };
-
     format!(
         r##"use std::env;
 use std::path::PathBuf;
@@ -1607,7 +1692,7 @@ async fn swagger_ui() -> impl Responder {{
         .body(swagger_ui_html())
 }}
 
-#[actix_web::main]
+#[tokio::main]
 async fn main() -> std::io::Result<()> {{
     let _ = dotenvy::dotenv();
     let logging = generated::{module_name}::logging();
@@ -1674,7 +1759,7 @@ async fn main() -> std::io::Result<()> {{
     let anon_client_middleware = very_simple_rest::core::security::require_default_anon_client_middleware()
         .map_err(|error| std::io::Error::other(format!("anonymous client configuration error: {{error}}")))?;
     let server_pool = pool.clone();
-{auth_rate_limit_setup}    let server = HttpServer::new(move || {{
+{workflow_setup}{auth_rate_limit_setup}    let server = vsr_runtime::http::application::bind(&bind_addr, server_workers, {listener_tls}, move || {{
         let api_runtime = api_runtime.clone();
         let api_security = api_security.clone();
         let anon_client_middleware = anon_client_middleware.clone();
@@ -1710,16 +1795,11 @@ async fn main() -> std::io::Result<()> {{
 {public_auth_config}{public_auth_html_config}            .service(
                 scope("/api")
                     .wrap(anon_client_middleware.clone())
-{auth_config}                    .configure(|cfg| generated::{module_name}::configure(cfg, server_pool.clone()))
+{auth_config}{workflow_route}                    .configure(|cfg| generated::{module_name}::configure(cfg, server_pool.clone()))
             )
             .configure(generated::{module_name}::configure_static)
-    }});
-    let server = if let Some(workers) = server_workers {{
-        server.workers(workers)
-    }} else {{
-        server
-    }};
-{server_bind}    server.run().await
+    }}).await?;
+    server.server.await
 }}
 "##
     )
@@ -1759,7 +1839,10 @@ fn render_env_example(
     backend: DbBackend,
     include_builtin_auth: bool,
 ) -> String {
-    let auth_block = render_auth_env_example(service, include_builtin_auth);
+    let mut auth_block = render_auth_env_example(service, include_builtin_auth);
+    if service.workflow.is_some() {
+        auth_block.push_str("# Required independent workflow signing and encryption secret (32+ random bytes)\n# VSR_WORKFLOW_KEY_FILE=/run/secrets/workflow_key\n");
+    }
     let engine_block = match &service.database.engine {
         DatabaseEngine::Sqlx => String::new(),
         DatabaseEngine::TursoLocal(engine) => {
@@ -2171,6 +2254,9 @@ fn runtime_feature_list(service: &ServiceSpec, backend: DbBackend) -> String {
     let mut features = vec![format!("\"{}\"", backend_feature_name(backend))];
     if matches!(service.database.engine, DatabaseEngine::TursoLocal(_)) {
         features.push("\"turso-local\"".to_owned());
+    }
+    if service.workflow.is_some() {
+        features.push("\"workflow\"".into());
     }
     if service.security.auth.email.is_some() {
         features.push("\"auth-email\"".to_owned());
@@ -3303,7 +3389,7 @@ resources: [
             .find("let auth_rate_limiter = web::Data::new(")
             .unwrap();
         let worker_factory = main_rs
-            .find("let server = HttpServer::new(move ||")
+            .find("let server = vsr_runtime::http::application::bind(")
             .unwrap();
         assert!(
             limiter_setup < worker_factory,
@@ -3371,15 +3457,18 @@ resources: [
         assert!(main_rs.contains("let tls_config = generated::tls_api::tls();"));
         assert!(main_rs.contains("vsr_runtime::tls::load_rustls_server_config"));
         assert!(main_rs.contains("load_rustls_server_config(&tls_config, &tls_base_dir)"));
-        assert!(main_rs.contains("bind_rustls_0_23"));
-        assert!(main_rs.contains("Server listening on https://"));
+        assert!(
+            main_rs.contains("application::bind(&bind_addr, server_workers, Some(rustls_config)")
+        );
 
         let cargo_toml = read_to_string(&root.join("Cargo.toml"));
         assert!(
             cargo_toml.contains("actix-web = { version = \"4.21\", default-features = false, features = [\"macros\", \"rustls-0_23\"] }")
         );
         assert!(cargo_toml.contains("vsr-runtime = {"));
-        assert!(cargo_toml.contains("default-features = false, features = [\"tls\"]"));
+        assert!(
+            cargo_toml.contains("default-features = false, features = [\"application\", \"tls\"]")
+        );
 
         let env_example = read_to_string(&root.join(".env.example"));
         assert!(env_example.contains("BIND_ADDR=127.0.0.1:8443"));
@@ -4325,13 +4414,13 @@ resources: [
         let vsr_runtime = super::render_remote_vsr_runtime_dependency(true, "0.1.11");
         assert_eq!(
             vsr_runtime,
-            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false, features = [\"tls\"] }"
+            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false, features = [\"application\", \"tls\"] }"
         );
 
         let vsr_runtime_plain = super::render_remote_vsr_runtime_dependency(false, "0.1.11");
         assert_eq!(
             vsr_runtime_plain,
-            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false }"
+            "vsr-runtime = { git = \"https://github.com/MatiasHiltunen/very_simple_rest.git\", tag = \"vsra-v0.1.11\", default-features = false, features = [\"application\"] }"
         );
     }
 

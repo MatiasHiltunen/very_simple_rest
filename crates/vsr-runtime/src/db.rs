@@ -1483,6 +1483,11 @@ fn sqlite_error_kind_from_message(message: &str) -> SqlxErrorKind {
 #[cfg(feature = "turso-local")]
 fn map_turso_error(error: turso::Error) -> sqlx::Error {
     match error {
+        turso::Error::BatchStatementFailed { error, .. } => map_turso_error(*error),
+        // A failed rollback leaves transaction state unknown. Never classify it as retryable.
+        failure @ turso::Error::BatchRollbackFailed { .. } => {
+            sqlx::Error::Protocol(failure.to_string())
+        }
         turso::Error::ToSqlConversionFailure(error) => sqlx::Error::Encode(error),
         turso::Error::QueryReturnedNoRows => sqlx::Error::RowNotFound,
         turso::Error::ConversionFailure(message) | turso::Error::Misuse(message) => {

@@ -10,6 +10,11 @@ surface still exists, but the maintained docs and examples now prioritize the co
 Typed `vsr.config.ts/js` files are also supported through the npm wrapper, which materializes a
 canonical `api.eon` before delegating to the native CLI.
 
+Native `vsr serve` and compiled `vsr build --release` applications default to Axum.
+Set `VSR_HTTP_BACKEND=actix` to use the compatibility listener. Both run the same
+EON handlers. See [HTTP backends](docs/src/http_backends.md) for the application
+bridge, worker configuration and library-only feature choices.
+
 ## Install
 
 Install the CLI from crates.io:

@@ -11,8 +11,7 @@ use rest_macro_core::authorization::{
     AuthorizationAction, AuthorizationRuntime, AuthorizationScopeBinding,
 };
 use rest_macro_core::compiler::{
-    self, FieldSpec, OpenApiSpecOptions, ResourceSpec, ServiceSpec,
-    default_service_database_url,
+    self, FieldSpec, OpenApiSpecOptions, ResourceSpec, ServiceSpec, default_service_database_url,
     supports_exact_filters, supports_field_sort, supports_range_filters,
 };
 use rest_macro_core::errors;
@@ -20,8 +19,7 @@ use rest_macro_core::security::DEFAULT_MAX_FILTER_IN_VALUES;
 use rest_macro_core::static_files::{StaticMount, configure_static_mounts_with_runtime};
 #[cfg(feature = "storage-local")]
 use rest_macro_core::storage::{
-    StorageRegistry,
-    configure_public_mounts_with_runtime, configure_s3_compat_with_runtime,
+    StorageRegistry, configure_public_mounts_with_runtime, configure_s3_compat_with_runtime,
     configure_upload_endpoints_with_runtime,
 };
 use serde_json::{Map, Value, json};
@@ -36,8 +34,7 @@ use vsr_runtime::db::{DbPool, query_scalar};
 use vsr_runtime::field::{FieldKind, RuntimeField as DynamicField};
 use vsr_runtime::http::Readiness;
 use vsr_runtime::http::native_actix::{
-    BoundNativeActixServer, NativeActixServerConfig, bind_native_actix_server, default_bind_addr,
-    workers_from_env,
+    NativeActixServerConfig, bind_native_server, default_bind_addr, workers_from_env,
 };
 use vsr_runtime::model::{self, DbBackend, StructuredScalarKind};
 use vsr_runtime::native_audit::{AuditActor, TransactionalMutation};
@@ -53,9 +50,6 @@ use vsr_runtime::native_policy_sql::{
 use vsr_runtime::native_read::{
     CollectionRead, ReadGrantAuthorizer, ReadGrantRequest, ReadPrincipal,
 };
-use vsr_runtime::native_response::{
-    ResponseProjectionError, RuntimeListResponse as ListResponse, project_item, project_list,
-};
 use vsr_runtime::native_resource::{
     RuntimeActionAssignmentSource as ActionAssignmentSource,
     RuntimeActionUpdateAssignment as ActionUpdateAssignment,
@@ -64,6 +58,9 @@ use vsr_runtime::native_resource::{
     RuntimeNestedRoute as NestedRoute, RuntimeResource as DynamicResource,
     RuntimeResourceAction as DynamicResourceAction,
     RuntimeResourceActionBehavior as DynamicResourceActionBehavior,
+};
+use vsr_runtime::native_response::{
+    ResponseProjectionError, RuntimeListResponse as ListResponse, project_item, project_list,
 };
 
 use vsr_runtime::native_service::RuntimeService;
@@ -151,17 +148,37 @@ pub async fn serve_service(
         Err(VarError::NotPresent) => None,
         Err(VarError::NotUnicode(_)) => bail!("{NEUTRAL_CRUD_RESOURCE_ENV} is not valid UTF-8"),
     };
-    let dynamic_service = Arc::new(DynamicService::from_spec(
+    let bind_addr = bind_addr_override
+        .map(ToOwned::to_owned)
+        .or_else(|| std::env::var("BIND_ADDR").ok())
+        .unwrap_or_else(|| default_bind_addr(service.tls.is_enabled()).to_owned());
+    let workflow = if let Some(workflow) = &service.workflow {
+        if !include_builtin_auth {
+            bail!("workflow requires built-in auth");
+        }
+        Some(
+            rest_macro_core::workflow::Workflow::open(
+                &pool,
+                std::fs::read_to_string(base_dir.join(&workflow.script))?,
+                std::fs::read_to_string(base_dir.join(&workflow.data))?,
+                std::fs::read(base_dir.join(&workflow.asset))?,
+                workflow.local_setup && bind_addr.parse::<std::net::SocketAddr>()
+                    .is_ok_and(|addr| addr.ip().is_loopback()),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let mut native = DynamicService::from_spec(
         service,
         openapi_json,
         include_builtin_auth,
         neutral_crud_resource.as_deref(),
-    )?);
+    )?;
+    native.workflow = workflow;
+    let dynamic_service = Arc::new(native);
 
-    let bind_addr = bind_addr_override
-        .map(ToOwned::to_owned)
-        .or_else(|| std::env::var("BIND_ADDR").ok())
-        .unwrap_or_else(|| default_bind_addr(dynamic_service.tls.is_enabled()).to_owned());
     let managed_context = managed_context.cloned();
 
     let state = NativeServeState {
@@ -197,7 +214,7 @@ pub async fn serve_service(
         }) as std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>
     });
 
-    let BoundNativeActixServer { server, .. } = bind_native_actix_server(
+    let bound = bind_native_server(
         NativeActixServerConfig {
             bind_addr: bind_addr.clone(),
             workers: server_workers,
@@ -225,7 +242,11 @@ pub async fn serve_service(
                         cfg,
                         api_security.auth.clone(),
                     );
-                    auth::register_builtin_auth_html_pages_at(cfg, api_security.auth.clone(), "/api/auth");
+                    auth::register_builtin_auth_html_pages_at(
+                        cfg,
+                        api_security.auth.clone(),
+                        "/api/auth",
+                    );
                 }
                 cfg.service(
                     build_api_scope(dynamic_service.clone(), state.clone())
@@ -254,7 +275,8 @@ pub async fn serve_service(
                 );
             }
         },
-    )?;
+    )
+    .await?;
     readiness.set_ready(true);
     if let Some(context) = managed_context.as_ref() {
         serve_manager::register_running_instance(
@@ -267,11 +289,11 @@ pub async fn serve_service(
         )?;
     }
     spawn_parent_shutdown_watch(
-        server.handle(),
+        bound.handle,
         readiness.clone(),
         parent_watch_enabled(managed_context.as_ref()),
     );
-    let server_result = server.await;
+    let server_result = bound.server.await;
     readiness.set_ready(false);
     if let Some(context) = managed_context.as_ref() {
         let _ = serve_manager::unregister_instance(&context.id);
@@ -343,7 +365,7 @@ fn looks_like_turso_decryption_mismatch(message: &str) -> bool {
 }
 
 fn spawn_parent_shutdown_watch(
-    server_handle: actix_web::dev::ServerHandle,
+    server_handle: vsr_runtime::http::application::Shutdown,
     readiness: Readiness,
     enabled: bool,
 ) {
@@ -369,7 +391,7 @@ fn spawn_parent_shutdown_watch(
                 Ok(Ok(())) => {
                     log::warn!("Parent process {parent_pid} exited; stopping foreground server");
                     readiness.set_ready(false);
-                    server_handle.stop(true).await;
+                    server_handle.stop().await;
                 }
                 Ok(Err(error)) => {
                     log::debug!("Parent-process watcher for pid {parent_pid} stopped: {error}");
@@ -484,6 +506,7 @@ struct NativeServeState {
 
 #[derive(Clone)]
 struct DynamicService {
+    workflow: Option<web::Data<rest_macro_core::workflow::Workflow>>,
     model: RuntimeService,
     auth_rate_limiter: web::Data<auth::AuthRateLimiter>,
     #[cfg(feature = "storage-local")]
@@ -541,6 +564,7 @@ impl DynamicService {
                 .map_err(|error| anyhow!("storage configuration error: {error}"))?,
         );
         Ok(Self {
+            workflow: None,
             model: RuntimeService {
                 module_name: service.module_ident.to_string(),
                 runtime: service.runtime.clone(),
@@ -900,6 +924,9 @@ fn build_api_scope(dynamic_service: Arc<DynamicService>, state: NativeServeState
                 dynamic_service.auth_rate_limiter.clone(),
             );
         }
+        if let Some(workflow) = &dynamic_service.workflow {
+            rest_macro_core::workflow::Workflow::register(cfg, workflow.clone());
+        }
         if dynamic_service.authorization_management_enabled {
             rest_macro_core::authorization::authorization_management_routes_at(
                 cfg,
@@ -907,7 +934,8 @@ fn build_api_scope(dynamic_service: Arc<DynamicService>, state: NativeServeState
             );
         }
         for resource in &dynamic_service.resources {
-            if dynamic_service.neutral_crud_resource.as_deref() == Some(resource.api_name.as_str()) {
+            if dynamic_service.neutral_crud_resource.as_deref() == Some(resource.api_name.as_str())
+            {
                 neutral_crud::register(
                     cfg,
                     resource,
@@ -2281,7 +2309,7 @@ mod tests {
                 roles: roles.iter().map(|role| (*role).to_owned()).collect(),
                 exp: 4_102_444_800,
             },
-            &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+            &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
         )
         .expect("test token should encode")
     }
@@ -3183,7 +3211,7 @@ mod tests {
             &Header::default(),
             &json!({"sub": user_id, "roles": roles, "exp": 4_102_444_800_u64,
                 "iss": "hybrid_runtime_tests", "aud": "hybrid_runtime_clients"}),
-            &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+            &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
         )
         .unwrap()
     }
@@ -3459,7 +3487,7 @@ mod tests {
                     "iss": "hybrid_runtime_tests",
                     "aud": "hybrid_runtime_clients",
                 }),
-                &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+                &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
             )
             .unwrap()
         };
@@ -3638,7 +3666,7 @@ mod tests {
                     "sub": 11, "roles": ["member"], "exp": 4_102_444_800_u64,
                     "iss":"hybrid_runtime_tests", "aud":"hybrid_runtime_clients",
                 }),
-                &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+                &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
             )
             .unwrap();
             let auth = ("Authorization", format!("Bearer {token}"));

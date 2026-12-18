@@ -42,7 +42,7 @@ pub(crate) fn load_jwt_encoding_key(
     let material = load_jwt_key_material(secret, label)?;
     let key = match algorithm {
         AuthJwtAlgorithm::Hs256 | AuthJwtAlgorithm::Hs384 | AuthJwtAlgorithm::Hs512 => {
-            Ok(EncodingKey::from_secret(material.as_ref()))
+            EncodingKey::from_secret(material.as_ref()).map_err(|e| format!("{label} is invalid: {e}"))
         }
         AuthJwtAlgorithm::Es256 | AuthJwtAlgorithm::Es384 => {
             EncodingKey::from_ec_pem(material.as_ref()).map_err(|error| {
@@ -67,7 +67,7 @@ pub(crate) fn load_jwt_decoding_key(
     let material = load_jwt_key_material(secret, label)?;
     let key = match algorithm {
         AuthJwtAlgorithm::Hs256 | AuthJwtAlgorithm::Hs384 | AuthJwtAlgorithm::Hs512 => {
-            Ok(DecodingKey::from_secret(material.as_ref()))
+            DecodingKey::from_secret(material.as_ref()).map_err(|e| format!("{label} is invalid: {e}"))
         }
         AuthJwtAlgorithm::Es256 | AuthJwtAlgorithm::Es384 => {
             DecodingKey::from_ec_pem(material.as_ref()).map_err(|error| {
@@ -96,7 +96,7 @@ pub(crate) fn configured_jwt_signer(
         let secret = configured_legacy_jwt_secret(settings)?;
         Ok((
             Header::default(),
-            Arc::new(EncodingKey::from_secret(secret.as_ref())),
+            Arc::new(EncodingKey::from_secret(secret.as_ref()).map_err(|e| e.to_string())?),
         ))
     }
 }
@@ -147,7 +147,7 @@ pub(crate) fn configured_jwt_decoding_key(
     } else {
         let secret = configured_legacy_jwt_secret(settings)?;
         Ok((
-            Arc::new(DecodingKey::from_secret(secret.as_ref())),
+            Arc::new(DecodingKey::from_secret(secret.as_ref()).map_err(|e| e.to_string())?),
             validation_for_settings(settings, AuthJwtAlgorithm::Hs256),
         ))
     }

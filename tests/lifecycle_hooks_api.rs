@@ -253,7 +253,7 @@ fn issue_token(user_id: i64, roles: &[&str]) -> String {
             roles: roles.iter().map(|role| (*role).to_owned()).collect(),
             exp: 4_102_444_800,
         },
-        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()).expect("valid test key"),
     )
     .expect("test token should encode")
 }

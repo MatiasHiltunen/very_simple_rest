@@ -16,6 +16,8 @@ readme = "README.md"
 # Default features are intentionally empty — consumers opt in to the implementations
 # they need. This keeps the trait layer compilable without any heavy dependencies.
 [dependencies]
+actix-http = { version = "3.23", optional = true }
+actix-service = { version = "2", optional = true }
 vsr-core.workspace = true
 bytes = "1"
 serde.workspace = true
@@ -52,10 +54,12 @@ native-sqlx = ["native-validation", "database-sqlx"]
 database-sqlx = ["dep:sqlx", "dep:chrono", "dep:rust_decimal", "dep:uuid", "dep:tokio"]
 
 # ── HTTP implementations ──────────────────────────────────────────────────────
-# Enable the actix-web adapter (default runtime implementation).
+# Axum listener and the compatibility service used by EON applications.
+application = ["http-axum", "http-actix", "dep:actix-http", "dep:actix-service", "tokio/signal", "tokio/macros"]
+# Optional legacy listener and Actix route registrations.
 http-actix = ["actix-security", "dep:tokio", "tls"]
 # Alternative transport for the same VSR handlers and route table.
-http-axum = ["dep:axum", "dep:axum-server", "dep:tower-http", "dep:http-body-util", "dep:tokio", "tls"]
+http-axum = ["tokio/rt-multi-thread", "dep:axum", "dep:axum-server", "dep:tower-http", "dep:http-body-util", "dep:tokio", "tls"]
 
 # Actix security middleware shared by native and emitted servers.
 actix-security = ["dep:actix-web", "dep:actix-cors", "dep:dotenvy", "dep:futures-util", "dep:log"]
@@ -116,7 +120,7 @@ version = "0.8"
 optional = true
 
 [dependencies.axum-server]
-version = "0.8"
+version = "0.9.2"
 default-features = false
 features = ["tls-rustls-no-provider"]
 optional = true
